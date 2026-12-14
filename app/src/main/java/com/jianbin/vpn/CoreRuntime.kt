@@ -185,10 +185,13 @@ object CoreState {
             // 状态可能丢失（主界面误判超时）。rename 在同目录内是原子的，读者只看到完整文件。
             val tmp = File(context.filesDir,
                 "core-state.${android.os.Process.myPid()}.${Thread.currentThread().id}.tmp")
+            val ctrl = Regex("[\r\n\u0000-\u001F]")
             tmp.writeText(
                 "ts=${System.currentTimeMillis()}\nrunning=$running\n" +
-                    "error=${(error ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\nstep=${(step ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\n" +
-                    "session=${(session ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\npid=${android.os.Process.myPid()}\n"
+                    "error=${(error ?: "").replace(ctrl, " ")}\n" +
+                    "step=${(step ?: "").replace(ctrl, " ")}\n" +
+                    "session=${(session ?: "").replace(ctrl, " ")}\n" +
+                    "pid=${android.os.Process.myPid()}\n"
             )
             if (!tmp.renameTo(file(context))) {
                 // 极少数文件系统 rename 失败时直写兜底
