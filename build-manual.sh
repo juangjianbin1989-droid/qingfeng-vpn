@@ -15,7 +15,7 @@ mkdir -p build/libbox && cd build/libbox && unzip -qo $DEPS/libbox-1.14.9-lx.56.
 # Seq 静态初始化只 loadLibrary 一个 native 库，另一个核心的 JNI 永不注册、起不来（v2.4 真机故障根因）。
 # resources + manifest
 $BT/aapt2 compile --dir app/src/main/res -o build/res.zip
-$BT/aapt2 link -o build/apk/base.apk -I $SDK/platforms/android-34/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 --version-code 31 --version-name 3.1 build/res.zip
+$BT/aapt2 link -o build/apk/base.apk -I $SDK/platforms/android-34/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 --version-code 32 --version-name 3.2 build/res.zip
 # compile kotlin
 $KOTLINC -cp $SDK/platforms/android-34/android.jar:build/tunnel/classes.jar:build/libbox/classes.jar:$DEPS/kotlin-stdlib-2.0.20.jar:$DEPS/annotation-1.9.1.jar:$DEPS/zxing-core-3.5.3.jar -d build/classes app/src/main/java/com/jianbin/vpn/*.kt
 # dex

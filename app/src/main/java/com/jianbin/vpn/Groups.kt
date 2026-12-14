@@ -16,7 +16,11 @@ data class PolicyGroup(
     val builtin: Boolean = false
 ) {
     fun members(nodes: List<NodeConfig>): List<NodeConfig> =
-        if (memberNames.isEmpty()) nodes else memberNames.mapNotNull { n -> nodes.firstOrNull { it.name == n } }
+        when {
+            memberNames.isEmpty() && builtin -> nodes
+            memberNames.isEmpty() -> emptyList()
+            else -> memberNames.mapNotNull { n -> nodes.firstOrNull { it.name == n } }
+        }
 
     /** 解析当前应使用的节点。selectedId=手动选中；rrCounter=负载均衡轮换计数；tried=已失败节点id */
     fun resolve(nodes: List<NodeConfig>, selectedId: String?, rrCounter: Int = 0, tried: Set<String> = emptySet()): NodeConfig? {

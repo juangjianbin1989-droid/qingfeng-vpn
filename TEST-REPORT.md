@@ -230,3 +230,15 @@ sha256 d32a6405bd172050b3f7e4eb3d0ec4d2f4c1c43e97ea151e24634d777d2ed9b6。
 其余中低项：心跳查 CommandServer/TUN 健康不续假 running；规则集只在配置引用时提取；stopCoreLocked 带 session 校验 owner；CoreState 跨进程文件锁；probe 只认204；过期 CommandServer 立即丢弃；无配置/前台失败不覆盖活状态；allowed 全失败/本App排除失败拒绝建TUN；规则 DIRECT 动作权威不被 group 覆盖、组不可用界面 toast 明示；IP节点无SNI 连接前告警；REJECT 域名 DNS 层 reject 不外查；自定义直连域名用直连DNS。
 实证：单测 75/75 PASS（新增 V31Test 10项）；detekt 无 baseline 外新问题；sing-box 1.12.12 官方二进制 check 5份生成配置（规则/全局/DoH/直连/Trojan-quic，剥 fork 专有 dns_mode 后）全 OK，mixed users/dns-bootstrap/ DNS reject 字段均合法；APK 签名/zipalign/resources.arsc stored 见打包输出。
 未修/待证：MTU9000、IPv6、HY2/TUIC/AnyTLS 字段 schema 需真机；split=false 时 geosite-cn 仍远程DNS（自定义直连域名已收敛）；真机真实节点连接、磁贴/通知真点击、destroyRef 长跑表现待用户手机验证。
+
+## v3.2 同类产品对照修复（2026-12-14，SFA/Clash Meta/NekoBox/Hiddify/YueLink）
+对照差距与残留问题修复：
+1. 订阅身份：NodeConfig加source字段（subscription/manual）独立于展示分组，订阅更新按source替换，改组名不再误删/残留；旧数据按group=订阅兜底迁移。
+2. 策略组空成员：自定义组空成员=空池（不再静默变全部节点），只有内置组空=全部；V21Test同步。
+3. sing-box流量恒0：改TrafficStats UID差分统计（含:singbox进程，近似标注）；今日流量读取校验日期，跨天不再显示昨日。
+4. 选最快过滤unsupported节点（xhttp/plugin等连不上节点不再被选中）。
+5. 订阅流量头：捕获subscription-userinfo存prefs（展示待多订阅轮）。
+6. YueLink对照：设置加电池白名单入口（REQUEST_IGNORE_BATTERY_OPTIMIZATIONS），防国产ROM后台被清；YueLink登录同步/自动模式为机场账号体系，清风为自备节点不适用。
+未做（差距记录）：多订阅Profile、真实URL测速、热切换selector、Clash rules导入、文件备份、分应用双模式、连接日志、xhttp。
+实证：单测77/77 PASS（新增V32Test 2项）、detekt无新问题、密钥扫描干净；APK v3.2(32) 35MB签名/zipalign/arsc/无libgojni全过，sha256 5d6403b1…c5a7e。
+未验证：真机真实节点上网、TrafficStats流量真机数值、电池白名单跳转。

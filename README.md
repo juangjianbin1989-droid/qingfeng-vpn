@@ -1,4 +1,4 @@
-# 清风 VPN（安卓）v3.1
+# 清风 VPN（安卓）v3.2
 
 中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。

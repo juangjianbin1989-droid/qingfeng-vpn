@@ -55,13 +55,13 @@ class V21Test {
             NodeConfig("a", "A", "h:1", "", latencyMs = 200),
             NodeConfig("b", "B", "h:2", "", latencyMs = 50),
             NodeConfig("c", "C", "h:3", "", latencyMs = -1))
-        assertEquals("B", PolicyGroup("g", GroupType.URL_TEST).resolve(nodes, "a")?.name)
-        assertEquals("A", PolicyGroup("g", GroupType.FALLBACK).resolve(nodes, null)?.name)
-        assertEquals("B", PolicyGroup("g", GroupType.FALLBACK).resolve(nodes, null, tried = setOf("a"))?.name)
-        assertEquals("A", PolicyGroup("g", GroupType.LOAD_BALANCE).resolve(nodes, null, rrCounter = 0)?.name)
-        assertEquals("B", PolicyGroup("g", GroupType.LOAD_BALANCE).resolve(nodes, null, rrCounter = 1)?.name)
-        assertEquals("C", PolicyGroup("g", GroupType.LOAD_BALANCE).resolve(nodes, null, rrCounter = 5)?.name)
-        assertEquals("C", PolicyGroup("g", GroupType.SELECT).resolve(nodes, "c")?.name)
+        assertEquals("B", PolicyGroup("g", GroupType.URL_TEST, builtin = true).resolve(nodes, "a")?.name)
+        assertEquals("A", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null)?.name)
+        assertEquals("B", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null, tried = setOf("a"))?.name)
+        assertEquals("A", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 0)?.name)
+        assertEquals("B", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 1)?.name)
+        assertEquals("C", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 5)?.name)
+        assertEquals("C", PolicyGroup("g", GroupType.SELECT, builtin = true).resolve(nodes, "c")?.name)
         // 成员限定
         assertEquals("B", PolicyGroup("g", GroupType.URL_TEST, listOf("B", "C")).resolve(nodes, null)?.name)
         // 序列化往返

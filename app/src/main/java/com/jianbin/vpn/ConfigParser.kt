@@ -13,6 +13,7 @@ data class NodeConfig(
     var remark: String = "",
     var speedMbps: Double = 0.0,
     var protocol: String = "wireguard",
+    var source: String = "", // subscription/manual, independent of display group
 )
 
 object ConfigParser {

@@ -155,6 +155,7 @@ class MainActivity : Activity() {
         }
     }
     private val ticker = object : Runnable {
+        @Suppress("LongMethod")
         override fun run() {
             // 断开未确认后的持续对账：真实状态仍运行则恢复已连接显示（可再次断开），
             // 已停止则解除未确认标记；不能清掉 connected 后就假装断开成功
@@ -202,6 +203,19 @@ class MainActivity : Activity() {
                     st.peers().forEach { p -> st.peer(p)?.let { r += it.rxBytes; t += it.txBytes } }
                     downRate = (r - lastRx).coerceAtLeast(0); upRate = (t - lastTx).coerceAtLeast(0)
                     addTraffic(r - lastRx, t - lastTx); lastRx = r; lastTx = t; rx = r; tx = t
+                }
+            } else if (connected) {
+                // sing-box runs in :singbox process under same UID; TrafficStats UID
+                // counters include core traffic (approx, includes app itself)
+                runCatching {
+                    val uid = android.os.Process.myUid()
+                    val r = android.net.TrafficStats.getUidRxBytes(uid)
+                    val t = android.net.TrafficStats.getUidTxBytes(uid)
+                    if (r >= 0 && t >= 0) {
+                        if (lastRx == 0L && lastTx == 0L) { lastRx = r; lastTx = t }
+                        downRate = (r - lastRx).coerceAtLeast(0); upRate = (t - lastTx).coerceAtLeast(0)
+                        addTraffic(r - lastRx, t - lastTx); lastRx = r; lastTx = t; rx = r; tx = t
+                    }
                 }
             } else { downRate = 0; upRate = 0 }
             if (connected) {
@@ -321,7 +335,7 @@ class MainActivity : Activity() {
         val arr = JSONArray()
         nodes.forEach { n -> arr.put(JSONObject().put("id", n.id).put("name", n.name).put("endpoint", n.endpoint)
             .put("config", n.configText).put("group", n.group).put("fav", n.favorite).put("remark", n.remark)
-            .put("latency", n.latencyMs).put("speed", n.speedMbps).put("protocol", n.protocol)) }
+            .put("latency", n.latencyMs).put("speed", n.speedMbps).put("protocol", n.protocol).put("source", n.source)) }
         prefs.edit().putString("nodes", arr.toString()).putString("selected", selectedId).apply()
     }
     private fun loadNodes(): List<NodeConfig> {
@@ -337,7 +351,8 @@ class MainActivity : Activity() {
                 val o = arr.getJSONObject(i)
                 NodeConfig(o.getString("id"), o.getString("name"), o.getString("endpoint"), o.getString("config"),
                     o.optLong("latency", -1), o.optString("group", "默认分组"), o.optBoolean("fav"),
-                    o.optString("remark"), o.optDouble("speed", 0.0), o.optString("protocol", "wireguard"))
+                    o.optString("remark"), o.optDouble("speed", 0.0),
+                    o.optString("protocol", "wireguard"), o.optString("source", ""))
             }.getOrNull()
         }
     }
@@ -765,11 +780,14 @@ class MainActivity : Activity() {
             addView(tv(label, 13f, sub)); addView(tv(value, 20f, ink, true))
         }
         statRow.addView(stat("节点", "${nodes.size}"), LinearLayout.LayoutParams(0, -2, 1f))
-        statRow.addView(stat("今日流量", fmt(prefs.getLong("todayRx", 0) + prefs.getLong("todayTx", 0))), LinearLayout.LayoutParams(0, -2, 1f))
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        val todayBytes = if (prefs.getString("trafficDay", "") == todayStr)
+            prefs.getLong("todayRx", 0) + prefs.getLong("todayTx", 0) else 0
+        statRow.addView(stat("今日流量", fmt(todayBytes)), LinearLayout.LayoutParams(0, -2, 1f))
         statRow.addView(stat("累计流量", fmt(prefs.getLong("totalRx", 0) + prefs.getLong("totalTx", 0))), LinearLayout.LayoutParams(0, -2, 1f))
         act.addView(statRow)
         if (connected && nodes.firstOrNull { it.id == connectedNodeId }?.protocol != "wireguard")
-            act.addView(tv("提示：sing-box核心暂不回传实时速率，图为0不代表没流量", 11f, sub))
+            act.addView(tv("流量按本应用UID统计（含核心进程，近似值）", 11f, sub))
         content.addView(act)
 
         // 网络卡
@@ -1610,7 +1628,9 @@ class MainActivity : Activity() {
     }
     private fun pickFastest() {
         if (testing) { toast("测速中，测完再选最快"); return }
-        val best = SpeedMath.fastest(nodes)
+        val usable = nodes.filter { n -> n.protocol == "wireguard" ||
+            proxyNodeFromJson(n.configText)?.unsupportedReason() == null }
+        val best = SpeedMath.fastest(usable)
         if (best == null) { toast("没有测到延迟的节点：先批量测延迟（WireGuard 是 UDP 测不了）"); return }
         if (connected) { toast("已连接时不能换节点，先断开"); return }
         selectedId = best.id; saveNodes(); render()
@@ -1703,8 +1723,8 @@ class MainActivity : Activity() {
                     val conn = vpnNet.openConnection(url) as HttpURLConnection
                     try {
                         conn.connectTimeout = 8000; conn.readTimeout = 10000
-                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.1")
-                        if (conn.responseCode !in 200..299) return@runCatching 0.0
+                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.2")
+                    if (conn.responseCode !in 200..299) return@runCatching 0.0
                         val start = System.currentTimeMillis(); var total = 0L
                         conn.inputStream.use { ins ->
                             val buf = ByteArray(65536)
@@ -1986,7 +2006,10 @@ class MainActivity : Activity() {
     private fun addNodes(list: List<NodeConfig>, source: String, navigate: Boolean = true,
                          groups: List<PolicyGroup> = emptyList()) {
         val group = when (source) { "订阅导入", "订阅更新" -> "订阅"; "扫码导入" -> "扫码"; else -> "手动导入" }
-        list.forEach { if (it.group == "默认分组") it.group = group }
+        list.forEach {
+            if (it.group == "默认分组") it.group = group
+            it.source = if (group == "订阅") "subscription" else "manual"
+        }
         val existing = nodes.map { it.endpoint + "|" + it.configText }.toMutableSet()
         val fresh = list.filter { existing.add(it.endpoint + "|" + it.configText) }
         nodes.addAll(fresh)
@@ -2002,7 +2025,7 @@ class MainActivity : Activity() {
         toast("已导入 ${fresh.size} 个节点" + if (list.size > fresh.size) "（重复跳过 ${list.size - fresh.size}）" else "")
         if (navigate) { tab = 2; buildRoot() } else render()
     }
-    @Suppress("ThrowsCount", "TooGenericExceptionThrown", "CyclomaticComplexMethod", "MagicNumber")
+    @Suppress("ThrowsCount", "TooGenericExceptionThrown", "CyclomaticComplexMethod", "MagicNumber", "LongMethod")
     private fun updateSubscription(manual: Boolean) {
         val url = prefs.getString("subUrl", "") ?: ""
         if (url.isBlank()) { if (manual) toast("先在「导入」填订阅链接"); return }
@@ -2015,7 +2038,9 @@ class MainActivity : Activity() {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 val body = try {
                     conn.connectTimeout = 10000; conn.readTimeout = 20000
-                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.1")
+                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.2")
+                    conn.getHeaderField("subscription-userinfo")?.let {
+                        prefs.edit().putString("subUserinfo", it).apply() }
                     if (conn.responseCode !in 200..299)
                         throw Exception("订阅服务器返回 ${conn.responseCode}")
                     conn.inputStream.use { ins ->
@@ -2041,7 +2066,8 @@ class MainActivity : Activity() {
                         prefs.edit().putLong("subUpdatedAt", System.currentTimeMillis()).apply()
                         // 订阅更新：旧订阅节点全量替换（服务商下线的节点不能残留），
                         // 同名节点保留收藏/备注/延迟/速度；手动导入的节点不动
-                        val oldSub = nodes.filter { it.group == "订阅" }
+                        val oldSub = nodes.filter { it.source == "subscription" ||
+                            (it.source.isEmpty() && it.group == "订阅") }
                         list.forEach { fresh ->
                             oldSub.firstOrNull { it.name == fresh.name }?.let { old ->
                                 fresh.favorite = old.favorite; fresh.remark = old.remark
@@ -2051,7 +2077,8 @@ class MainActivity : Activity() {
                         // 迁移选中/已连接节点身份（按名字+端点匹配新节点）
                         val oldSelected = nodes.firstOrNull { it.id == selectedId }
                         val oldConnected = nodes.firstOrNull { it.id == connectedNodeId }
-                        nodes.removeAll { it.group == "订阅" }
+                        nodes.removeAll { it.source == "subscription" ||
+                            (it.source.isEmpty() && it.group == "订阅") }
                         addNodes(list, "订阅更新", navigate = manual, groups = groups)
                         fun remap(old: NodeConfig?): String? = old?.let { o ->
                             nodes.firstOrNull { it.name == o.name && it.endpoint == o.endpoint }?.id }
@@ -2106,6 +2133,16 @@ class MainActivity : Activity() {
         content.addView(switchRow("开机自启", "clock", 0, "开机后尝试打开清风 VPN（部分系统会拦截后台启动）", prefs.getBoolean("bootConnect", false)) {
             prefs.edit().putBoolean("bootConnect", it).apply()
         })
+        // YueLink对照：电池白名单防后台被清（国产ROM杀后台是断连主因之一）
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val battOk = pm?.isIgnoringBatteryOptimizations(packageName) == true
+        content.addView(navRow("电池白名单", "shield", 3,
+            if (battOk) "已加入，后台不易被清" else "未加入，点此加入防后台被清") {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:$packageName")))
+            }.onFailure { toast("打开失败，请在系统设置里手动加白名单") }
+        })
         content.addView(navRow("订阅自动更新", "refresh", 2, subAutoLabel()) { subAutoDialog() })
         content.addView(navRow("WiFi / 移动网络模式", "wifi", 1, netModeLabel()) { netModeDialog() })
         content.addView(navRow("流量统计图表", "chart", 3, "今日与近7天流量") { trafficChartDialog() })
@@ -2121,7 +2158,7 @@ class MainActivity : Activity() {
                 .setMessage("清风 VPN 不内置任何节点、不卖节点、不收集、不上传你的数据；配置只保存在本机。\n\n请使用你自己合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。")
                 .setPositiveButton("知道了", null).show()
         })
-        content.addView(tv("清风 VPN v3.1 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
+        content.addView(tv("清风 VPN v3.2 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
     }
     private fun dnsLabel() = when (prefs.getString("dns", "system")) {
         "cloudflare" -> "Cloudflare 1.1.1.1（防泄漏推荐）"
