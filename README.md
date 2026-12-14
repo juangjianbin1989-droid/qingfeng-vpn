@@ -1,0 +1,43 @@
+# 清风 VPN（安卓）v2.9
+
+中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
+支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
+
+## 功能
+- 三种模式：规则（国内直连/国外代理）/ 全局 / 直连，首页一键切换
+- 规则：内置国内域名+国内IP段，自定义规则（域名后缀/关键词/IP段 → 直连/代理/拒绝），规则测试
+  - sing-box 节点用内置 geoip-cn/geosite-cn 规则集真分流；WireGuard 用 AllowedIPs 排除国内段真分流
+- 节点测速：批量测延迟（并发）、按延迟排序、自动选最快、下载测速（当前连接）
+- 导入：粘贴配置、订阅链接（WireGuard/VLESS/VMess/Trojan/SS 链接、base64、Clash YAML）、二维码图片、配置备份导出
+- 订阅：保存链接、一键更新、自动更新间隔（6/12/24小时）
+- 节点管理：分组筛选、收藏、备注、长按菜单、协议标签
+- 设置：深色模式、DNS（Cloudflare/Google/阿里/DNSPod 防泄漏）、IPv6、局域网绕过、分应用代理、
+  Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
+- 统计：今日/累计流量、近7天流量图表、连接历史、日志筛选
+- 快捷开关磁贴、桌面小组件、通知栏断开按钮
+
+## 已知边界（说实话）
+- WireGuard 域名强制代理/拒绝规则隧道层做不到（需本地DNS拦截）；sing-box 节点这些规则真生效
+- DoH/DoT/分流DNS/hosts 映射在 sing-box 核心真生效；WireGuard 只支持普通 DNS 服务器
+- Kill Switch 为断开立即重连+提醒；系统级断网保护请开安卓设置「始终开启VPN+无VPN时阻断连接」
+- 下载测速测当前连接，逐节点下载速度需逐个连接测
+
+## 安装（手机步骤）
+1. 把 `QingFengVPN-debug.apk`（约35MB）发到安卓手机，点开安装，允许「未知来源」
+2. 打开「清风 VPN」→「导入」粘贴配置/订阅链接，或选二维码图片
+3. 首页选模式（默认规则）→ 点大圆按钮 → 系统 VPN 授权点「确定」
+
+## 隐私与合规
+不收集、不上传任何数据；配置只保存在本机。请使用合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。
+
+## 构建
+- 源码 `app/src/main/java/com/jianbin/vpn/`（Kotlin，Android Views）
+- 手动构建 `./build-manual.sh`（JDK17 + SDK build-tools 35 + kotlinc + deps 里的 tunnel/libbox/zxing）
+- 核心：WireGuard 官方 tunnel 库 + sing-box libbox（单 gomobile 核心，禁止再引入 Xray/libv2ray，go.Seq 冲突）
+
+## v2.1（2026-12-14）
+- Surge 风 UI：活动流量图、运行状态卡、网络卡、底部悬浮导航（首页/配置/代理/导入/更多）
+- 三内核：WireGuard + Xray（VLESS/VMess/Trojan/SS）+ sing-box（Hysteria2/TUIC，libbox 1.14.9 开源 fork，GPL-3.0；只带 arm64）
+- DNS：预设/自定义/DoH/DoT/分流DNS/本地 hosts 映射
+- 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，Clash proxy-groups 导入，规则可指向策略组
+- APK 78MB。安装：传到安卓手机点开安装（允许未知来源）→ 导入自己的节点/订阅 → 首页点电源授权 VPN

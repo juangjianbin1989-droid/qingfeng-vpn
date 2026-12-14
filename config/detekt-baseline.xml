@@ -1,0 +1,533 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues></ManuallySuppressedIssues>
+  <CurrentIssues>
+    <ID>ComplexCondition:Extras.kt$QingFengWidget$layoutId == 0 || statusId == 0 || nodeId == 0 || rootId == 0</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$dr &lt; 0 || dt &lt; 0 || (dr == 0L &amp;&amp; dt == 0L)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity$want.isNotEmpty() &amp;&amp; want != prefs.getString("mode", "RULE") &amp;&amp; !(want == "DIRECT" &amp;&amp; prefs.getBoolean("connectedFlag", false))</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity.&lt;no name provided&gt;$connected &amp;&amp; !connecting &amp;&amp; !disconnecting &amp;&amp; !disconnectUnconfirmed &amp;&amp; connectedNodeId != null</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity.&lt;no name provided&gt;$newState == Tunnel.State.UP &amp;&amp; (manualDisconnect || disconnecting || wgUpAllowedAttempt != attemptId)</ID>
+    <ID>ComplexCondition:MainActivity.kt$MainActivity.&lt;no name provided&gt;$was &amp;&amp; !connected &amp;&amp; !manualDisconnect &amp;&amp; !disconnecting &amp;&amp; prefs.getBoolean("killSwitch", false) &amp;&amp; !connecting</ID>
+    <ID>ComplexCondition:Protocols.kt$DnsValidate$!v.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }</ID>
+    <ID>ComplexCondition:Protocols.kt$DnsValidate$g.length &gt; 4 || !g.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }</ID>
+    <ID>ComplexCondition:Protocols.kt$ProtocolParser$inGroups &amp;&amp; line.matches(Regex("^[a-zA-Z-]+:.*")) &amp;&amp; !line.startsWith(" ") &amp;&amp; !line.startsWith("-")</ID>
+    <ID>ComplexCondition:Protocols.kt$ProtocolParser$inProxies &amp;&amp; line.matches(Regex("^[a-zA-Z-]+:.*")) &amp;&amp; !line.startsWith(" ") &amp;&amp; !line.startsWith("-")</ID>
+    <ID>ComplexCondition:Protocols.kt$ProtocolParser$t.length &gt;= 2 &amp;&amp; (t.first() == '"' || t.first() == '\'') &amp;&amp; t.last() == t.first()</ID>
+    <ID>ComplexCondition:Protocols.kt$ProxyNode$n.host.isNotEmpty() &amp;&amp; n.host.split(",").any { val h = it.trim(); h.isEmpty() || (!DnsValidate.isHostname(h) &amp;&amp; !DnsValidate.isIpLiteral(h)) }</ID>
+    <ID>ComplexCondition:Protocols.kt$ProxyNode$n.shortId.isNotEmpty() &amp;&amp; (n.shortId.length &gt; 16 || n.shortId.length % 2 != 0 || !n.shortId.all { it in '0'..'9' || it in 'a'..'f' })</ID>
+    <ID>ComplexCondition:Rules.kt$ProxyRule.Companion$v.contains("|") || v.any { it.isWhitespace() || it.code &lt; 0x20 } || v.contains("://")</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun dnsDialog()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun doConnect(attemptNode: NodeConfig? = null, tried: Set&lt;String&gt; = emptySet())</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun doConnectSingBox(node: NodeConfig, tried: Set&lt;String&gt; = emptySet(), myAttempt: Int = attemptId)</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun downloadSpeed()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun home()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun logsDialog()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun nodesTab()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun outboundCard()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun rulesTab()</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$private fun updateSubscription(manual: Boolean)</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity.IconView$override fun onDraw(canvas: android.graphics.Canvas)</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$DnsValidate$fun isIpv6(s: String): Boolean</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$ProtocolParser$fun parseClashGroups(text: String): List&lt;PolicyGroup&gt;</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$ProtocolParser$fun parseClashYaml(text: String): List&lt;ProxyNode&gt;</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$ProtocolParser$private fun parseVlessTrojan(s: String, proto: String): ProxyNode?</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$ProxyNode$fun unsupportedReason(): String?</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$SingBoxConfig$fun build( n: ProxyNode, mode: ProxyMode, custom: List&lt;ProxyRule&gt;, dnsOpt: DnsOptions = DnsOptions(), groupOutbounds: Map&lt;String, ProxyNode&gt; = emptyMap(), ruleSetDir: String? = null, lanBypass: Boolean = true ): String</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$SingBoxConfig$private fun outbound(raw: ProxyNode, tag: String): JSONObject</ID>
+    <ID>CyclomaticComplexMethod:Protocols.kt$private fun ProxyNode.toLinkNormalized(): String</ID>
+    <ID>CyclomaticComplexMethod:Rules.kt$ProxyRule.Companion$fun validate(type: RuleType, value: String): String?</ID>
+    <ID>CyclomaticComplexMethod:Rules.kt$RuleEngine$fun complementCidrs(exclude: List&lt;String&gt;): List&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:Rules.kt$RuleEngine$fun decide(target: String, custom: List&lt;ProxyRule&gt;): Pair&lt;RuleAction, String&gt;</ID>
+    <ID>CyclomaticComplexMethod:SingBoxService.kt$SingBoxService$private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List&lt;String&gt;)</ID>
+    <ID>EmptyElseBlock:MainActivity.kt$MainActivity$if (manual) toast("先在「导入」填订阅链接")</ID>
+    <ID>EmptyElseBlock:MainActivity.kt$MainActivity$if (manual) toast("拉取失败：${e.message}")</ID>
+    <ID>EmptyElseBlock:MainActivity.kt$MainActivity$if (manual) toast("正在拉取订阅，稍等一下")</ID>
+    <ID>EmptyElseBlock:MainActivity.kt$MainActivity$if (r &lt; 0) break</ID>
+    <ID>EmptyElseBlock:MainActivity.kt$MainActivity$if (selectedId == n.id) selectedId = nodes.firstOrNull()?.id</ID>
+    <ID>EmptyElseBlock:Protocols.kt$ProtocolParser$if (c == quote) quote = null</ID>
+    <ID>EmptyFunctionBlock:MainActivity.kt$MainActivity.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;${}</ID>
+    <ID>LargeClass:MainActivity.kt$MainActivity : Activity</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun doConnect(attemptNode: NodeConfig? = null, tried: Set&lt;String&gt; = emptySet())</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun downloadSpeed()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun home()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun nodesTab()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity$private fun rulesTab()</ID>
+    <ID>LongMethod:MainActivity.kt$MainActivity.IconView$override fun onDraw(canvas: android.graphics.Canvas)</ID>
+    <ID>LongMethod:Protocols.kt$ProtocolParser$fun flush()</ID>
+    <ID>LongMethod:Protocols.kt$ProxyNode$fun unsupportedReason(): String?</ID>
+    <ID>LongMethod:Protocols.kt$SingBoxConfig$fun build( n: ProxyNode, mode: ProxyMode, custom: List&lt;ProxyRule&gt;, dnsOpt: DnsOptions = DnsOptions(), groupOutbounds: Map&lt;String, ProxyNode&gt; = emptyMap(), ruleSetDir: String? = null, lanBypass: Boolean = true ): String</ID>
+    <ID>LongMethod:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$override fun openTun(options: TunOptions?): Int</ID>
+    <ID>LongParameterList:MainActivity.kt$MainActivity$(title: String, icon: String, idx: Int, subText: String, value: Boolean, onChange: (Boolean) -&gt; Unit)</ID>
+    <ID>LongParameterList:Protocols.kt$SingBoxConfig$( n: ProxyNode, mode: ProxyMode, custom: List&lt;ProxyRule&gt;, dnsOpt: DnsOptions = DnsOptions(), groupOutbounds: Map&lt;String, ProxyNode&gt; = emptyMap(), ruleSetDir: String? = null, lanBypass: Boolean = true )</ID>
+    <ID>LongParameterList:Rules.kt$RuleEngine$( configText: String, mode: ProxyMode, lanBypass: Boolean, ipv6: Boolean, dns: String?, excludedApps: Set&lt;String&gt;, directIps: List&lt;String&gt; = emptyList() )</ID>
+    <ID>LoopWithTooManyJumpStatements:MainActivity.kt$MainActivity$while</ID>
+    <ID>LoopWithTooManyJumpStatements:Protocols.kt$ProtocolParser$for</ID>
+    <ID>MagicNumber:ConfigParser.kt$ConfigParser$4</ID>
+    <ID>MagicNumber:ConfigParser.kt$ConfigParser$65535</ID>
+    <ID>MagicNumber:CoreRuntime.kt$CoreLog$1024</ID>
+    <ID>MagicNumber:CoreRuntime.kt$CoreLog$400</ID>
+    <ID>MagicNumber:CoreRuntime.kt$CoreLog$512</ID>
+    <ID>MagicNumber:CoreRuntime.kt$CoreState.State$35_000</ID>
+    <ID>MagicNumber:Extras.kt$QingFengWidget$400</ID>
+    <ID>MagicNumber:Extras.kt$QsTileService$29</ID>
+    <ID>MagicNumber:Extras.kt$QsTileService$301</ID>
+    <ID>MagicNumber:Extras.kt$QsTileService$34</ID>
+    <ID>MagicNumber:Groups.kt$PolicyGroups$0x20</ID>
+    <ID>MagicNumber:Groups.kt$PolicyGroups$128</ID>
+    <ID>MagicNumber:Groups.kt$PolicyGroups$3</ID>
+    <ID>MagicNumber:Groups.kt$PolicyGroups$64</ID>
+    <ID>MagicNumber:MainActivity.kt$LogStore$300</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.001f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.002f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.004f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.008f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.012f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.14f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.58f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$0.75f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1.18f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1.28f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1.42f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$10</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$10000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1001</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1002</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1003</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1024</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1024.0</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$104</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1048576</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1048576.0</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1073741824</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1073741824.0</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$11</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$11.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$119</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$11f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$12</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$12.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$120</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$12f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$13</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$13f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$14</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$14f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$15f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$16</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1600</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$168</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$16f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$17f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$18</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$18f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$19f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1_000_000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$2</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$20</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$200</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$2000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$20000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$201</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$202</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$20f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$21</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$21f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$22</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$23</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$23f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$24</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$240</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$24f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$2500</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$26</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$27f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$28</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$28f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$299</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$3</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$30</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$300</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$30000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$32f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$33</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$34f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$36</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$3600</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$3600_000L</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$399</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$4</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$40</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$400</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$42</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$44</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$45000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$46</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$5</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$50</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$500</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$52</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$56</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$6</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$60</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$600</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$6000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$64</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$65536</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$7</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$8</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$8000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$999</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$0.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$10</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$1000</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$1024L</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$11</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$11f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$14</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$14f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$255</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$26</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$3</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$40</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$400</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$44</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$450</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$46</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$5</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$52</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$6</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$60</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$60f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$70</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$8</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$1.3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$1.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$1.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$1.7f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$1.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$10.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$10.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$10.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$10.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$10f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$11.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$11.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$110f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$11f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$12</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$12.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$12.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$12.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$12f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$13f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$14f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$15f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.1f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.7f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$16f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17.3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$17f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$18.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$18.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$18.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$18f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.7f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$19f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$2.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$2.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$2.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$2.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$20.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$20.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$20.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$20f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$21.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$215f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$21f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$23f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$24f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$290f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$300f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$4.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$4.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$4.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$4.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$45.0</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$5.1f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$5.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$5.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$5.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$55f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.2</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.7f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$60f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$7.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$7.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$7.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$7f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8.4</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.2f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.3f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.4f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.6f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.8f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9.9f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.IconView$9f</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$0x20</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$16</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$224</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$239</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$253</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$32</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$4</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$63</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$65535</ID>
+    <ID>MagicNumber:Protocols.kt$DnsValidate$8</ID>
+    <ID>MagicNumber:Protocols.kt$ProtocolParser$4</ID>
+    <ID>MagicNumber:Protocols.kt$ProxyNode$0x20</ID>
+    <ID>MagicNumber:Protocols.kt$ProxyNode$16</ID>
+    <ID>MagicNumber:Protocols.kt$ProxyNode$32</ID>
+    <ID>MagicNumber:Protocols.kt$ProxyNode$4</ID>
+    <ID>MagicNumber:Protocols.kt$ProxyNode$65535</ID>
+    <ID>MagicNumber:Protocols.kt$SingBoxConfig$1500</ID>
+    <ID>MagicNumber:Protocols.kt$SingBoxConfig$443</ID>
+    <ID>MagicNumber:Protocols.kt$SingBoxConfig$853</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$0x20</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$128</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$253</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$3</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$4</ID>
+    <ID>MagicNumber:Rules.kt$ProxyRule.Companion$64</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$0xFFFFFFFFL</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$128</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$16</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$24</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$255</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$32</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$4</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$7</ID>
+    <ID>MagicNumber:Rules.kt$RuleEngine$8</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$1000</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$10000</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$1001</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$101</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$102</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$34</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$37000</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService$8000</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$0x10</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$0x1000</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$1500</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$29</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$3</ID>
+    <ID>MagicNumber:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$33</ID>
+    <ID>MagicNumber:Speed.kt$SpeedMath$100</ID>
+    <ID>MagicNumber:Speed.kt$SpeedMath$1000</ID>
+    <ID>MagicNumber:Speed.kt$SpeedMath$1000.0</ID>
+    <ID>MagicNumber:Speed.kt$SpeedMath$1_000_000.0</ID>
+    <ID>MagicNumber:Speed.kt$SpeedMath$8.0</ID>
+    <ID>MatchingDeclarationName:Speed.kt$SpeedMath</ID>
+    <ID>MaxLineLength:ConfigParser.kt$ConfigParser$NodeConfig("x${System.nanoTime()}_$i", pn.name, "${pn.server}:${pn.port}", pn.toJson(), protocol = pn.protocol)</ID>
+    <ID>MaxLineLength:Extras.kt$QingFengWidget$val pi = PendingIntent.getActivity(context, 400 + id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)</ID>
+    <ID>MaxLineLength:Extras.kt$QsTileService$val pi = PendingIntent.getActivity(this, 301, intent.setAction("com.jianbin.vpn.TOGGLE"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)</ID>
+    <ID>MaxLineLength:Groups.kt$PolicyGroup$fun</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$.</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$1001 -&gt; if (resultCode == RESULT_OK) doConnect() else { LogStore.add("用户未授权 VPN"); toast("需要授权 VPN 权限才能连接") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$3 -&gt; thread { n.latencyMs = pingNode(n); saveNodes(); runOnUiThread { if (n.protocol == "wireguard") toast("WireGuard 是 UDP，测不了 TCP 延迟") ; render() } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$actions.addView(act("按延迟排序") { nodes = SpeedMath.sortByLatency(nodes).toMutableList(); saveNodes(); render(); toast("已按延迟排序") })</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuleAction.values().map { it.label })</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, RuleType.values().map { it.label })</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$background = rounded(Color.parseColor((if (dark) tileTintsDark else tileTints)[idx % 6]), if (size &gt;= 56) 18 else 12)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$c.addView(IconView("chevR", faint, 18).apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) } })</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$c.addView(iconBadge(when (r.action) { RuleAction.DIRECT -&gt; "arrowR"; RuleAction.PROXY -&gt; "globe"; RuleAction.REJECT -&gt; "ban" }, i, 46))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$c.addView(tv(selected()?.let { "${it.protocol.uppercase()} · ${it.endpoint}${if (it.latencyMs &gt;= 0) " · ${it.latencyMs}ms" else ""}${if (it.speedMbps &gt; 0) " · " + SpeedMath.fmtMbps(it.speedMbps) else ""}" } ?: "共 ${nodes.size} 个节点", 14f, sub))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$c.setOnClickListener { if (!connected) { selectedId = n.id; saveNodes(); render() } else toast("已连接时不能换节点，先断开") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$chartView!!.layoutParams = LinearLayout.LayoutParams(-1, dp(104)).apply { topMargin = dp(10); bottomMargin = dp(6) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$col.addView(tv("${r.type.label} → ${if (r.group.isNotBlank()) "策略组「${r.group}」" else r.action.label}", 13f, sub))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$conn.connectTimeout = 8000</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$connected -&gt; "运行中 · ${nodes.firstOrNull { it.id == connectedNodeId }?.name ?: selected()?.name ?: ""} · ${mode().label}"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$content</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$content.addView(tv("清风 VPN v2.9 · sing-box + WireGuard 双核心 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$customRules().filter { it.action == RuleAction.DIRECT &amp;&amp; it.type != RuleType.IP_CIDR }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$else</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$else -&gt; { nodes.remove(n); if (selectedId == n.id) selectedId = nodes.firstOrNull()?.id; saveNodes(); LogStore.add("删除节点 ${n.name}"); render() }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$if</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$if (conn.responseCode !in 200..299) { conn.disconnect(); throw Exception("订阅服务器返回 ${conn.responseCode}") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$if (multi) { minLines = 5; gravity = Gravity.TOP; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$if (name.isEmpty() || name.contains("|") || name.contains(",")) { toast("组名不能为空且不能含 | 或逗号"); return@setPositiveButton }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$if (onClick != null) { background = pressable(rounded(cardBg, 24, hairline), 24); setOnClickListener { onClick() } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$layoutParams = LinearLayout.LayoutParams(dp(168), -2).apply { rightMargin = dp(10); bottomMargin = dp(12) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$note.addView(tv("• sing-box节点：自定义直连/强制代理/拒绝/指向策略组都真生效（规则模式）。\n• WireGuard节点：只支持直连域名解析成IP排除，强制代理/拒绝/组规则不生效。\n• 国内域名/IP：sing-box用内置规则集直连；WireGuard用内置IP段排除。", 13f, sub))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$prefs.edit().putString("dns", "custom").putString("dnsCustom", ips.joinToString(", ")).apply()</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$prefs.edit().putString("hosts", hosts.joinToString("\n") { "${it.first}=${it.second}" }).apply()</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$private</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$private fun mode(): ProxyMode</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$runCatching { InetAddress.getAllByName(r.value.removePrefix("*.")).forEach { a -&gt; a.hostAddress?.let { if (RuleEngine.ipToLong(it) != null) directIps.add(it) } } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$runOnUiThread { netRefreshing = false; toast(if (n.latencyMs &gt;= 0) "${n.name} 延迟 ${n.latencyMs} ms" else "测不到延迟，节点可能不通"); render() }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$runOnUiThread { subUpdating = false; if (manual) toast("拉取失败：${e.message}"); LogStore.add("订阅更新失败：${e.message}") }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$statRow.addView(stat("今日流量", fmt(prefs.getLong("todayRx", 0) + prefs.getLong("todayTx", 0))), LinearLayout.LayoutParams(0, -2, 1f))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$statRow.addView(stat("累计流量", fmt(prefs.getLong("totalRx", 0) + prefs.getLong("totalTx", 0))), LinearLayout.LayoutParams(0, -2, 1f))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$tagRow.addView(chip(if (n.protocol == "wireguard") "WireGuard" else n.protocol.uppercase()))</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val cfgInput = input("[Interface]\nPrivateKey = …\n[Peer]\nEndpoint = …", true).apply { setText(draftConfig); watch { draftConfig = it } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val et = EditText(this).apply { hint = "域名=IP，如 router.local=192.168.1.1"; textSize = 14f; surgeFont(400, 14f) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val et = EditText(this).apply { setText(initial); setSelection(text.length); textSize = 14f; surgeFont(400, 14f) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val latColor = when { n.latencyMs in 0..119 -&gt; green; n.latencyMs in 120..300 -&gt; amber; n.latencyMs &gt; 300 -&gt; red; else -&gt; faint }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(10), dp(20), 0) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val navWrap = LinearLayout(this).apply { setPadding(dp(16), dp(4), dp(16), dp(16)); addView(navBar, LinearLayout.LayoutParams(-1, -2)) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val netHead = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val shown = nodes.filter { when (groupFilter) { "全部" -&gt; true; "★ 收藏" -&gt; it.favorite; else -&gt; it.group == groupFilter } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val testInput = input("例如 baidu.com / youtube.com / 8.8.8.8").apply { setText(draftRuleTest); watch { draftRuleTest = it } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val urlInput = input("订阅链接 https://…").apply { setText(draftSubUrl ?: prefs.getString("subUrl", "")); watch { draftSubUrl = it } }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$val valueInput = EditText(this).apply { hint = "域名后缀如 example.com / 关键词 / IP段如 1.2.3.0/24"; textSize = 14f; surgeFont(400, 14f) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity$which == 6</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.&lt;no name provided&gt;$canvas.drawRoundRect(left, height - dp(44) - h, left + bw, (height - dp(44)).toFloat(), dp(8).toFloat(), dp(8).toFloat(), paint)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.&lt;no name provided&gt;$paint.color = blue</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.&lt;no name provided&gt;$paint.color = sub</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.&lt;no name provided&gt;$}</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"arrowR" -&gt; { line(4f,12f,19f,12f); val a=Path().apply{moveTo(13.5f*u,6f*u);lineTo(19.5f*u,12f*u);lineTo(13.5f*u,18f*u)}; canvas.drawPath(a,p) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"bolt"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"check"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"chevR" -&gt; { val a=Path().apply{moveTo(9.5f*u,5.5f*u);lineTo(16f*u,12f*u);lineTo(9.5f*u,18.5f*u)}; canvas.drawPath(a,p) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"house"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"sort"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$"trash"</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(15f*u,15.5f*u,10f*u,12f*u,9.5f*u,7f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(17.5f*u,9f*u,17.5f*u,5.2f*u,14.8f*u,5.2f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(17.8f*u,19.3f*u,19.2f*u,18.2f*u,20.2f*u,16.8f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(18.5f*u,15.2f*u,12f*u,21f*u,12f*u,21f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(21f*u,13.5f*u,21f*u,17.6f*u,18.2f*u,17.6f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(5.5f*u,6.4f*u,8.4f*u,3.5f*u,12f*u,3.5f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$cubicTo(5.8f*u,5f*u,3.8f*u,9f*u,4.8f*u,13.5f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$if</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$line(16f,19.5f,16f,5f)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$lineTo(17.5f*u,21f*u)</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val a=Path().apply{moveTo(6.8f*u,10.2f*u);lineTo(12f*u,15.4f*u);lineTo(17.2f*u,10.2f*u)}</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val b=Path().apply{moveTo(6.5f*u,9.5f*u);lineTo(6.5f*u,20f*u);lineTo(17.5f*u,20f*u);lineTo(17.5f*u,9.5f*u)}</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val path = Path().apply { moveTo(15.5f*u,8.5f*u); lineTo(13.4f*u,13.4f*u); lineTo(8.5f*u,15.5f*u); lineTo(10.6f*u,10.6f*u); close() }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val path = Path().apply { moveTo(19.8f * u, 3.6f * u); lineTo(19.6f * u, 8.4f * u); lineTo(15f * u, 7.4f * u) }</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val path=Path().apply{moveTo(4.5f*u,17.5f*u);lineTo(9.5f*u,12.8f*u);lineTo(13f*u,15.8f*u);lineTo(15.8f*u,13.2f*u);lineTo(19.5f*u,17.5f*u)}</ID>
+    <ID>MaxLineLength:MainActivity.kt$MainActivity.IconView$val path=Path().apply{moveTo(6f*u,6.5f*u);lineTo(7f*u,20f*u);lineTo(17f*u,20f*u);lineTo(18f*u,6.5f*u)}</ID>
+    <ID>MaxLineLength:Protocols.kt$ProtocolParser$if (inGroups &amp;&amp; line.matches(Regex("^[a-zA-Z-]+:.*")) &amp;&amp; !line.startsWith(" ") &amp;&amp; !line.startsWith("-")) break</ID>
+    <ID>MaxLineLength:Protocols.kt$ProtocolParser$if (inProxies &amp;&amp; line.matches(Regex("^[a-zA-Z-]+:.*")) &amp;&amp; !line.startsWith(" ") &amp;&amp; !line.startsWith("-")) break</ID>
+    <ID>MaxLineLength:Protocols.kt$ProtocolParser$return ProxyNode("shadowsocks", name, hp.first, hp.second, password = password, method = method, raw = s, plugin = plugin)</ID>
+    <ID>MaxLineLength:Protocols.kt$ProtocolParser$val cred = decoded.substringBefore("@")</ID>
+    <ID>MaxLineLength:Protocols.kt$SingBoxConfig$.</ID>
+    <ID>MaxLineLength:Protocols.kt$SingBoxConfig$JSONArray(n.serverPorts.split(",").map { val p = it.trim().replace("-", ":"); if (p.contains(":")) p else "$p:$p" })</ID>
+    <ID>MaxLineLength:Protocols.kt$SingBoxConfig$RuleType.IP_CIDR -&gt; rule.put("ip_cidr", JSONArray().put(if (r.value.contains("/")) r.value else r.value + if (r.value.contains(":")) "/128" else "/32"))</ID>
+    <ID>MaxLineLength:Rules.kt$RuleEngine$val allowedStr = (allowed + if (ipv6 &amp;&amp; mode != ProxyMode.DIRECT) listOf("::/0") else emptyList()).joinToString(", ")</ID>
+    <ID>MaxLineLength:Rules.kt$RuleEngine$while (start % (maxSize * 2) == 0L &amp;&amp; start + maxSize * 2 - 1 &lt;= end &amp;&amp; maxSize &lt; (1L shl 32)) maxSize *= 2</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService$.</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService$private</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -&gt; Libbox.InterfaceTypeCellular</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -&gt; Libbox.InterfaceTypeEthernet</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$if (runCatching { ni.isPointToPoint }.getOrDefault(false)) flags = flags or 0x10 else flags = flags or 0x2</ID>
+    <ID>MaxLineLength:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$override fun openShellSession(u: PlatformUser?, t: String?, c: StringIterator?, e: String?, r: Int, col: Int): ShellSession?</ID>
+    <ID>NestedBlockDepth:Protocols.kt$ProtocolParser$fun parseClashGroups(text: String): List&lt;PolicyGroup&gt;</ID>
+    <ID>NestedBlockDepth:Protocols.kt$ProtocolParser$fun parseClashYaml(text: String): List&lt;ProxyNode&gt;</ID>
+    <ID>NestedBlockDepth:Rules.kt$ProxyRule.Companion$fun validate(type: RuleType, value: String): String?</ID>
+    <ID>ReturnCount:ConfigParser.kt$ConfigParser$fun endpointHostPort(endpoint: String): Pair&lt;String, Int&gt;?</ID>
+    <ID>ReturnCount:ConfigParser.kt$ConfigParser$fun parseOne(block: String, index: Int = 0): NodeConfig?</ID>
+    <ID>ReturnCount:ConfigParser.kt$ConfigParser$private fun parseManyInternal(raw: String): List&lt;NodeConfig&gt;</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun applyNetworkModePref()</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun dnsValue(): String?</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun doConnect(attemptNode: NodeConfig? = null, tried: Set&lt;String&gt; = emptySet())</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun doConnectSingBox(node: NodeConfig, tried: Set&lt;String&gt; = emptySet(), myAttempt: Int = attemptId)</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun loadNodes(): List&lt;NodeConfig&gt;</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun pickFastest()</ID>
+    <ID>ReturnCount:MainActivity.kt$MainActivity$private fun toggle()</ID>
+    <ID>ReturnCount:Protocols.kt$DnsValidate$fun isHostname(s: String, allowUnderscore: Boolean = false): Boolean</ID>
+    <ID>ReturnCount:Protocols.kt$DnsValidate$fun isIpv6(s: String): Boolean</ID>
+    <ID>ReturnCount:Protocols.kt$DnsValidate$fun validateDoh(s: String): String?</ID>
+    <ID>ReturnCount:Protocols.kt$DnsValidate$fun validateDot(s: String): String?</ID>
+    <ID>ReturnCount:Protocols.kt$DnsValidate$fun validatePlainDnsList(s: String): String?</ID>
+    <ID>ReturnCount:Protocols.kt$ProtocolParser$private fun parseAnyTls(s: String): ProxyNode?</ID>
+    <ID>ReturnCount:Protocols.kt$ProtocolParser$private fun parseHysteria2(s: String): ProxyNode?</ID>
+    <ID>ReturnCount:Protocols.kt$ProtocolParser$private fun parseSs(s: String): ProxyNode?</ID>
+    <ID>ReturnCount:Protocols.kt$ProtocolParser$private fun parseTuic(s: String): ProxyNode?</ID>
+    <ID>ReturnCount:Protocols.kt$ProtocolParser$private fun parseVlessTrojan(s: String, proto: String): ProxyNode?</ID>
+    <ID>ReturnCount:Protocols.kt$ProxyNode$fun unsupportedReason(): String?</ID>
+    <ID>ReturnCount:Rules.kt$ProxyRule.Companion$fun parse(s: String): ProxyRule?</ID>
+    <ID>ReturnCount:Rules.kt$ProxyRule.Companion$fun validate(type: RuleType, value: String): String?</ID>
+    <ID>ReturnCount:Rules.kt$RuleEngine$fun cidrRange(cidr: String): LongRange?</ID>
+    <ID>ReturnCount:Rules.kt$RuleEngine$fun decide(target: String, custom: List&lt;ProxyRule&gt;): Pair&lt;RuleAction, String&gt;</ID>
+    <ID>ReturnCount:Rules.kt$RuleEngine$fun ipInCidr(ip: String, cidr: String): Boolean</ID>
+    <ID>ReturnCount:Rules.kt$RuleEngine$fun ipToLong(ip: String): Long?</ID>
+    <ID>ReturnCount:Rules.kt$RuleEngine$fun ipv6InCidr(ip: String, cidr: String): Boolean</ID>
+    <ID>ReturnCount:SingBoxService.kt$SingBoxService$override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int</ID>
+    <ID>ReturnCount:SingBoxService.kt$SingBoxService$private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List&lt;String&gt;)</ID>
+    <ID>SwallowedException:MainActivity.kt$MainActivity$e: Exception</ID>
+    <ID>SwallowedException:MainActivity.kt$MainActivity$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:SingBoxService.kt$SingBoxService$t: Throwable</ID>
+    <ID>TooGenericExceptionThrown:MainActivity.kt$MainActivity$throw Exception("订阅内容过大（&gt;5MB）")</ID>
+    <ID>TooGenericExceptionThrown:MainActivity.kt$MainActivity$throw Exception("订阅服务器返回 ${conn.responseCode}")</ID>
+    <ID>TooGenericExceptionThrown:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw Exception("unsupported")</ID>
+    <ID>TooManyFunctions:MainActivity.kt$MainActivity : Activity</ID>
+    <ID>TooManyFunctions:Protocols.kt$ProtocolParser</ID>
+    <ID>TooManyFunctions:SingBoxService.kt$SingBoxService : VpnService</ID>
+    <ID>TooManyFunctions:SingBoxService.kt$SingBoxService$&lt;no name provided&gt; : PlatformInterface</ID>
+    <ID>UseCheckOrError:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw IllegalStateException("TUN建立失败（VPN授权可能被收回）")</ID>
+    <ID>UseCheckOrError:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw IllegalStateException("TUN配置无地址，拒绝建立")</ID>
+    <ID>UseCheckOrError:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw IllegalStateException("VPN授权未授予或已被收回")</ID>
+    <ID>UseCheckOrError:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw IllegalStateException("分应用允许列表过滤后为空，拒绝建立TUN（防退化全应用代理）")</ID>
+    <ID>WildcardImport:MainActivity.kt$import android.widget.*</ID>
+    <ID>WildcardImport:SingBoxService.kt$import io.nekohasekai.libbox.*</ID>
+  </CurrentIssues>
+</SmellBaseline>

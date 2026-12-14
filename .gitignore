@@ -1,0 +1,10 @@
+# 构建产物与本地文件，永不入库
+build/
+.ci-deps/
+*.apk
+*.idsig
+debug.keystore
+local.properties
+MainActivity-compose.kt.bak
+screenshots/
+.gradle/

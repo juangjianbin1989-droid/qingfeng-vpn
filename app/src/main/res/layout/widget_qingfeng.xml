@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:orientation="vertical"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:padding="16dp" android:background="#EAF6FF">
+    <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="⚪ 未连接" android:textSize="16sp" android:textColor="#1D2939"/>
+    <TextView android:id="@+id/widget_node" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="清风 VPN · 点按切换" android:textSize="12sp" android:textColor="#6B7280"/>
+</LinearLayout>
