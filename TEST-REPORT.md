@@ -211,3 +211,22 @@ strict_route 使 DNS hijacking 在 Android 上工作）；mtu 1500 非 Android �
 APK v3.0(30) 35MB 签名v1/v2/v3、zipalign、resources.arsc stored、无libgojni，
 sha256 d32a6405bd172050b3f7e4eb3d0ec4d2f4c1c43e97ea151e24634d777d2ed9b6。
 未验证：真机装 v3.0 后实际浏览；仍不行看日志 openTun DNS 行。
+
+## v3.1 多路审核全修（2026-12-14，含 apikey-review-v30 成立项）
+1. mixed 入口认证：每会话随机用户名/密码写入 mixed users，探测/下载测速改手工 SOCKS5 带认证握手（不用全局 Authenticator）；入口未要求认证时探测报错不裸连。单测验握手字节/认证拒绝。
+2. 重连/断开竞态：toggle/doConnect/setMode 查 disconnecting；disconnect/reconnect/failover 回调先验 attemptId 再清标记/改状态；poll 只认本 clientSession 的 CoreState（服务 session 带标识），旧心跳不冒充。
+3. 停止顺序：先关 tunFd 再 closeService，停心跳+看门狗；启动卡 native 超12秒点断开直接杀核心进程，不排队等45秒。
+4. 导出操控：MainActivity 控制动作须 action 对应+本机随机令牌（私有 prefs，磁贴/小组件/通知/开机自启的 PendingIntent/内部启动才带）；BootReceiver 只认 BOOT_COMPLETED。
+5. DefaultNetworkMonitor：notify 串行锁、去重标记通知成功后才写、用回调 network（onLost 才重查）；注册失败有界重试3次。
+6. getInterfaces 对齐官方：allNetworks 枚举、跳 VPN 网络、IFF_UP|IFF_RUNNING、单接口容错跳过、成功不写日志。
+7. CommandServer 丢弃时 go.Seq.destroyRef(refnum) 释放 Go 引用（GC 后重复 destroy 为空操作，待真机观察）。
+8. 看门狗从实际执行起算（排队不计45秒）；启动失败 stopSelfResult(startId)。
+9. plainDns 多个全生效：sing-box 无 DNS fallback/group 类型，按角色分配——第1直连、第2远程(经代理TCP)、末个引导解析，预设双DNS都进活路径；4个以上中间地址仍不用（标注）。引导解析单独 dns-bootstrap：国内阿里走加密 DoH（IP字面量，无明文UDP泄漏节点域名），国外 plain 仍 UDP 但只解析节点/DoH主机名、业务域名经代理（标注：国外引导未加密，换可用性）。
+10. 版本号同步 v3.1(31)：gradle/manifest/build-manual/UA/设置页/README。
+11. Trojan quic 隐含 TLS 不再误拦；ALPN 正则放行 http/1.1。
+12. 磁贴/小组件 sing-box 状态查核心心跳新鲜度（WireGuard 无心跳文件仍看 flag+协议，标注）。
+13. HttpURLConnection finally 关连接（测速WG/订阅）；测速总时长30秒上限、订阅60秒上限。
+14. CoreLog 异步队列落盘（满丢弃计数），核心回调线程不再堵文件锁；read 同锁+轮转有界尾读。
+其余中低项：心跳查 CommandServer/TUN 健康不续假 running；规则集只在配置引用时提取；stopCoreLocked 带 session 校验 owner；CoreState 跨进程文件锁；probe 只认204；过期 CommandServer 立即丢弃；无配置/前台失败不覆盖活状态；allowed 全失败/本App排除失败拒绝建TUN；规则 DIRECT 动作权威不被 group 覆盖、组不可用界面 toast 明示；IP节点无SNI 连接前告警；REJECT 域名 DNS 层 reject 不外查；自定义直连域名用直连DNS。
+实证：单测 75/75 PASS（新增 V31Test 10项）；detekt 无 baseline 外新问题；sing-box 1.12.12 官方二进制 check 5份生成配置（规则/全局/DoH/直连/Trojan-quic，剥 fork 专有 dns_mode 后）全 OK，mixed users/dns-bootstrap/ DNS reject 字段均合法；APK 签名/zipalign/resources.arsc stored 见打包输出。
+未修/待证：MTU9000、IPv6、HY2/TUIC/AnyTLS 字段 schema 需真机；split=false 时 geosite-cn 仍远程DNS（自定义直连域名已收敛）；真机真实节点连接、磁贴/通知真点击、destroyRef 长跑表现待用户手机验证。

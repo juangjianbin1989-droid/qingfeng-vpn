@@ -78,7 +78,9 @@ class V28Test {
         val ports = cfg.getJSONArray("outbounds").getJSONObject(0).getJSONArray("server_ports")
         assertEquals("20000:20000", ports.getString(0))
         assertEquals("30000:31000", ports.getString(1))
-        val remote = cfg.getJSONObject("dns").getJSONArray("servers").getJSONObject(1)
+        val dnsServers = cfg.getJSONObject("dns").getJSONArray("servers")
+        val remote = (0 until dnsServers.length()).map { dnsServers.getJSONObject(it) }
+            .first { it.getString("tag") == "dns-remote" }
         assertEquals("dns.example.com", remote.getString("server"))
         assertEquals(8443, remote.getInt("server_port"))
         assertEquals("dns.example.com",

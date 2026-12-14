@@ -61,10 +61,15 @@ import kotlin.concurrent.thread
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // exported 接收器只认系统开机广播（审查#4）：其他 action 的显式
+        // Intent 一律忽略，BOOT_COMPLETED 是受保护广播只有系统能发
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         val prefs = context.getSharedPreferences("vpn", Context.MODE_PRIVATE)
         if (prefs.getBoolean("bootConnect", false))
             runCatching { context.startActivity(Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("connectOnly", true)) }
+                .setAction(ControlAuth.ACTION_CONNECT)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("connectOnly", true)
+                .putExtra(ControlAuth.EXTRA_TOKEN, ControlAuth.token(context))) }
                 .onFailure { CoreLog.init(context); CoreLog.add("开机自启失败（系统拦截后台启动）：${it.message}") }
     }
 }
@@ -107,6 +112,9 @@ class MainActivity : Activity() {
     @Volatile private var disconnectUnconfirmed = false
     /** WireGuard 本轮 attempt 是否已获准 UP：取消后迟到的 UP 回调不得置 connected */
     @Volatile private var wgUpAllowedAttempt = -1
+    /** 本会话 mixed 入口随机凭据（审查#1）：探测/测速带认证，断开后作废 */
+    @Volatile private var mixedUser = ""
+    @Volatile private var mixedPassword = ""
     private val wgLock = Any()
     private var scrollView: ScrollView? = null
     private var draftConfig = ""
@@ -263,15 +271,28 @@ class MainActivity : Activity() {
         setIntent(intent)
         handleIntent(intent, delay = 0)
     }
-    /** 处理外部意图后立即消费 extra，旋转/重建不重复执行 */
+    /** 处理外部意图后立即消费 extra，旋转/重建不重复执行。
+     *  操控校验（审查#4）：MainActivity exported，其他 App 可发显式 Intent；
+     *  控制动作必须 action 与 extra 对应且带本机随机令牌，否则忽略。 */
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition")
     private fun handleIntent(intent: Intent?, delay: Long) {
         val toggle = intent?.getBooleanExtra("toggle", false) == true
         val connectOnly = intent?.getBooleanExtra("connectOnly", false) == true
         val disconnect = intent?.getBooleanExtra("disconnect", false) == true
-        intent?.removeExtra("toggle"); intent?.removeExtra("connectOnly"); intent?.removeExtra("disconnect")
-        if (toggle) handler.postDelayed({ toggle() }, delay)
-        if (connectOnly) handler.postDelayed({ if (!connected && !connecting) toggle() }, delay)
-        if (disconnect) handler.postDelayed({ if (connected || connecting) disconnect() }, delay)
+        val action = intent?.action
+        val authorized = ControlAuth.isAuthorized(this, intent)
+        intent?.removeExtra("toggle"); intent?.removeExtra("connectOnly")
+        intent?.removeExtra("disconnect"); intent?.removeExtra(ControlAuth.EXTRA_TOKEN)
+        if ((toggle || connectOnly || disconnect) && !authorized) {
+            LogStore.add("忽略未授权的外部操控 Intent（action=$action）")
+            return
+        }
+        if (toggle && action == ControlAuth.ACTION_TOGGLE)
+            handler.postDelayed({ toggle() }, delay)
+        if (connectOnly && action == ControlAuth.ACTION_CONNECT)
+            handler.postDelayed({ if (!connected && !connecting && !disconnecting) toggle() }, delay)
+        if (disconnect && action == ControlAuth.ACTION_DISCONNECT)
+            handler.postDelayed({ if (connected || connecting) disconnect() }, delay)
     }
     override fun onDestroy() { handler.removeCallbacks(ticker); super.onDestroy() }
 
@@ -860,6 +881,7 @@ class MainActivity : Activity() {
     }
 
     private fun setMode(m: ProxyMode) {
+        if (disconnecting) { toast("正在断开，稍后再切换模式"); return }
         if (mode() == m) return
         prefs.edit().putString("mode", m.name).apply()
         LogStore.add("切换模式：${m.label}")
@@ -875,6 +897,8 @@ class MainActivity : Activity() {
 
     // ---------- 连接 ----------
     private fun toggle() {
+        // 断开进行中拒绝叠加新连接（审查#2）：旧断开线程会误杀新核心
+        if (disconnecting) { toast("正在断开，稍后再连接"); return }
         if (connecting) { toast("正在取消连接…"); disconnect(); return }
         if (connected) { disconnect(); return }
         if (mode() == ProxyMode.DIRECT) { toast("直连模式不走代理；要加密先切到规则或全局模式"); return }
@@ -962,8 +986,10 @@ class MainActivity : Activity() {
             stopAllCores()
             val stopped = waitStopped()
             runOnUiThread {
-                disconnecting = false
+                // 先验 attempt 再清 disconnecting（审查#2）：过期回调不能清掉
+                // 更新操作正在用的 disconnecting 标记
                 if (myAttempt != attemptId || manualDisconnect) { render(); return@runOnUiThread }
+                disconnecting = false
                 if (!stopped) {
                     connected = false; connectedNodeId = null
                     disconnectUnconfirmed = true
@@ -985,14 +1011,17 @@ class MainActivity : Activity() {
         }
     }
     private fun disconnect() {
+        if (disconnecting) return // 已在断开中，不叠加第二次
         manualDisconnect = true
-        attemptId++ // 作废进行中的连接轮询/线程结果
+        val myAttempt = ++attemptId // 作废进行中的连接轮询/线程结果
+        mixedPassword = "" // 本会话 mixed 凭据作废
         val name = nodes.firstOrNull { it.id == connectedNodeId }?.name ?: selected()?.name ?: ""
         connecting = false; disconnecting = true; render()
         thread {
             stopAllCores()
             val stopped = waitStopped()
             runOnUiThread {
+                if (myAttempt != attemptId) return@runOnUiThread // 过期回调不改新状态
                 disconnecting = false
                 // 断开未确认也清 connected/connectedNodeId，并恢复 ticker 对账：
                 // 真实状态若仍运行，对账会恢复已连接显示供再次断开，不假装成功
@@ -1012,13 +1041,16 @@ class MainActivity : Activity() {
         }
     }
     private fun reconnect() {
+        if (disconnecting) return
         manualDisconnect = true
-        attemptId++
+        val myAttempt = ++attemptId
+        mixedPassword = ""
         connecting = false; disconnecting = true
         thread {
             stopAllCores()
             val stopped = waitStopped()
             runOnUiThread {
+                if (myAttempt != attemptId) return@runOnUiThread // 过期回调不改新状态
                 disconnecting = false
                 connected = false; connectedNodeId = null
                 if (!stopped) {
@@ -1036,6 +1068,7 @@ class MainActivity : Activity() {
         }
     }
     private fun doConnect(attemptNode: NodeConfig? = null, tried: Set<String> = emptySet()) {
+        if (disconnecting) { toast("正在断开，稍后再连接"); return }
         if (mode() == ProxyMode.DIRECT) { toast("直连模式不走代理"); return }
         if (VpnService.prepare(this) != null) {
             LogStore.add("VPN授权未授予，无法连接")
@@ -1146,6 +1179,7 @@ class MainActivity : Activity() {
             }
         }
     }
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     private fun doConnectSingBox(node: NodeConfig, tried: Set<String> = emptySet(), myAttempt: Int = attemptId) {
         // 早期失败也走故障转移：脏节点/不支持节点不能卡死整条转移链
         val pn = proxyNodeFromJson(node.configText) ?: run {
@@ -1166,6 +1200,7 @@ class MainActivity : Activity() {
             failoverOrStop(node, tried, myAttempt, reason)
             return
         }
+        pn.warningReason()?.let { LogStore.add("提醒：${node.name} $it"); toast(it) }
         connecting = true; render()
         val groupOutbounds = customRules().map { it.group }.filter { it.isNotBlank() }.distinct()
             .mapNotNull { gname ->
@@ -1178,10 +1213,20 @@ class MainActivity : Activity() {
                 proxyNodeFromJson(gn.configText)?.takeIf { it.unsupportedReason() == null }?.let { gname to it }
                     ?: run { LogStore.add("规则指向组「$gname」节点不可用，该规则按普通动作走"); null }
             }.toMap()
+        // 规则组解析失败界面明示，不静默回退主节点装没事（审查P2#11）
+        val missingGroups = customRules().map { it.group }.filter { it.isNotBlank() }
+            .distinct().filter { it !in groupOutbounds }
+        if (missingGroups.isNotEmpty())
+            toast("规则指向的策略组不可用（${missingGroups.joinToString("、")}），相关规则按普通代理走")
+        // 每会话随机 mixed 凭据（审查#1）+ 本次连接 session 标识（审查#2）
+        mixedUser = "qf" + java.util.UUID.randomUUID().toString().take(8)
+        mixedPassword = java.util.UUID.randomUUID().toString().replace("-", "")
+        val clientSession = "a$myAttempt-" + java.util.UUID.randomUUID().toString().take(8)
         val config = runCatching {
             SingBoxConfig.build(pn, mode(), customRules(), dnsOptions(), groupOutbounds,
                 ruleSetDir = java.io.File(filesDir, "rulesets").absolutePath,
-                lanBypass = prefs.getBoolean("lanBypass", true))
+                lanBypass = prefs.getBoolean("lanBypass", true),
+                mixedUser = mixedUser, mixedPassword = mixedPassword)
         }.getOrElse {
             connecting = false
             LogStore.add("连接失败 ${node.name}：配置生成失败 ${it.message}")
@@ -1190,10 +1235,11 @@ class MainActivity : Activity() {
         }
         val intent = Intent(this, SingBoxService::class.java)
             .putExtra("config", config)
+            .putExtra("clientSession", clientSession)
             .putStringArrayListExtra("excludedApps",
                 ArrayList(prefs.getStringSet("excludedApps", emptySet()) ?: emptySet()))
         val startTs = System.currentTimeMillis()
-        CoreState.write(this, false)
+        CoreState.write(this, false, step = "starting", session = clientSession)
         LogStore.add("启动核心连接 ${node.name}（${node.protocol.uppercase()}·${mode().label}）")
         runCatching {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
@@ -1209,8 +1255,11 @@ class MainActivity : Activity() {
         fun poll() {
             if (myAttempt != attemptId || manualDisconnect) return
             val st = CoreState.read(this)
+            // 只认本 session 的状态（审查#2）：旧核心心跳 running 不能冒充
+            val mine = st != null && st.ts >= startTs &&
+                st.session?.endsWith(":$clientSession") == true
             when {
-                st != null && st.ts >= startTs && st.running -> {
+                mine && st!!.running -> {
                     // 核心启动≠节点可用：经本地SOCKS入口做真实出站探测
                     LogStore.add("核心已启动，正在验证节点出站…")
                     thread {
@@ -1237,7 +1286,7 @@ class MainActivity : Activity() {
                         }
                     }
                 }
-                st != null && st.ts >= startTs && st.error != null -> {
+                mine && st!!.error != null -> {
                     connecting = false
                     LogStore.add("连接失败 ${node.name}：${st.error}")
                     connected = false; connectedNodeId = null
@@ -1257,19 +1306,22 @@ class MainActivity : Activity() {
         }
         handler.postDelayed({ poll() }, 300)
     }
-    /** 经本地 SOCKS 入口（mixed-in）探测出站是否真通 */
+    /** 经本地 SOCKS 入口（mixed-in，带本会话凭据）探测出站是否真通。
+     *  generate_204 只认 204（审查P2#16）：3xx 可能是门户拦截假阳性。 */
+    @Suppress("MagicNumber")
     private fun probeProxy(): Boolean {
-        val proxy = java.net.Proxy(java.net.Proxy.Type.SOCKS,
-            InetSocketAddress("127.0.0.1", SingBoxConfig.MIXED_PORT))
-        for (url in listOf("https://www.gstatic.com/generate_204",
-                "http://cp.cloudflare.com/generate_204")) {
+        val httpsPort = 443; val httpPort = 80; val expectedCode = 204
+        val targets = listOf(
+            Triple("www.gstatic.com", httpsPort, true),
+            Triple("cp.cloudflare.com", httpPort, false))
+        for ((host, port, https) in targets) {
             val ok = runCatching {
-                val conn = URL(url).openConnection(proxy) as HttpURLConnection
-                conn.connectTimeout = 6000; conn.readTimeout = 6000
-                conn.instanceFollowRedirects = false
-                val code = conn.responseCode
-                conn.disconnect()
-                code in 200..399
+                Socks5.connect("127.0.0.1", SingBoxConfig.MIXED_PORT,
+                    mixedUser, mixedPassword, host, port, 6000).use { socket ->
+                    val (code, _, _) = Socks5.httpGet(socket, host, port,
+                        "/generate_204", https, 6000)
+                    code == expectedCode
+                }
             }.getOrDefault(false)
             if (ok) return true
         }
@@ -1304,6 +1356,8 @@ class MainActivity : Activity() {
     )
     private fun syncExternalState() {
         prefs.edit().putBoolean("connectedFlag", connected)
+            .putString("connectedProtocol",
+                if (connected) nodes.firstOrNull { it.id == connectedNodeId }?.protocol else null)
             .putString("connectedNodeId", if (connected) connectedNodeId else null)
             .putString("connectedNode",
                 if (connected) nodes.firstOrNull { it.id == connectedNodeId }?.name ?: "" else "").apply()
@@ -1324,13 +1378,14 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 26)
             nm.createNotificationChannel(NotificationChannel("vpn", "VPN连接", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 201,
-            Intent(this, MainActivity::class.java).setAction("com.jianbin.vpn.OPEN")
+            Intent(this, MainActivity::class.java).setAction(ControlAuth.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getActivity(this, 202,
-            Intent(this, MainActivity::class.java).setAction("com.jianbin.vpn.DISCONNECT")
+            Intent(this, MainActivity::class.java).setAction(ControlAuth.ACTION_DISCONNECT)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra("disconnect", true),
+                .putExtra("disconnect", true)
+                .putExtra(ControlAuth.EXTRA_TOKEN, ControlAuth.token(this)),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = android.app.Notification.Builder(this, "vpn")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
@@ -1561,6 +1616,7 @@ class MainActivity : Activity() {
         selectedId = best.id; saveNodes(); render()
         toast("已选最快：${best.name}（${best.latencyMs}ms）")
     }
+    @Suppress("MagicNumber", "CyclomaticComplexMethod", "LongMethod")
     private fun downloadSpeed() {
         if (speedTesting) { toast("正在下载测速，测完再点"); return }
         if (!connected) { toast("下载测速测的是当前连接：先连接节点再测"); return }
@@ -1569,19 +1625,70 @@ class MainActivity : Activity() {
         val isSingBox = nodes.firstOrNull { it.id == speedNodeId }?.protocol != "wireguard"
         thread {
             var speedError: String? = null
+            // 总时长上限 30 秒（审查#13）：慢速节点不能无限挂测速线程
+            val httpsPort = 443
+            val speedLimitMs = 30_000L
+            val deadline = System.currentTimeMillis() + speedLimitMs
+            fun checkAlive(): Boolean {
+                val alive = when {
+                    !connected || connectedNodeId != speedNodeId -> {
+                        speedError = "测速中连接已断开/切换，结果作废"; false }
+                    System.currentTimeMillis() > deadline -> {
+                        speedError = "测速超时（30秒上限），结果作废"; false }
+                    else -> true
+                }
+                return alive
+            }
             val result = runCatching {
-                val url = URL("https://speed.cloudflare.com/__down?bytes=10000000")
-                // sing-box 经本地SOCKS入口测（App被排除在TUN外，直连测速是假的）；
-                // WireGuard 绑 VPN 网络测，找不到 VPN 网络直接报错，绝不直连兜底假测速
-                val conn = if (isSingBox) {
+                if (isSingBox) {
+                    // 经带凭据的本地 SOCKS 入口测（App被排除在TUN外，直连是假测速）
                     if (CoreState.read(this)?.isAlive() != true) {
                         speedError = "sing-box 核心未运行，无法测速（不直连测）"
                         return@runCatching 0.0
                     }
-                    val proxy = java.net.Proxy(java.net.Proxy.Type.SOCKS,
-                        InetSocketAddress("127.0.0.1", SingBoxConfig.MIXED_PORT))
-                    url.openConnection(proxy) as HttpURLConnection
+                    Socks5.connect("127.0.0.1", SingBoxConfig.MIXED_PORT,
+                        mixedUser, mixedPassword, "speed.cloudflare.com", httpsPort, 8000)
+                        .use { socket ->
+                            val (code, ins, headers) = Socks5.httpGet(socket,
+                                "speed.cloudflare.com", httpsPort,
+                                "/__down?bytes=10000000", https = true, 8000)
+                            if (code !in 200..299) return@use 0.0
+                            val start = System.currentTimeMillis(); var total = 0L
+                            val buf = ByteArray(65536)
+                            val chunked = headers["transfer-encoding"]
+                                ?.contains("chunked") == true
+                            if (chunked) {
+                                val reader = java.io.BufferedInputStream(ins)
+                                while (true) {
+                                    if (!checkAlive()) return@use 0.0
+                                    var sizeLine = ""
+                                    while (true) { val b = reader.read()
+                                        if (b < 0 || b == '\n'.code) break
+                                        if (b != '\r'.code) sizeLine += b.toChar() }
+                                    val size = sizeLine.trim().substringBefore(";")
+                                        .toIntOrNull(16) ?: break
+                                    if (size == 0) break
+                                    var remain = size
+                                    while (remain > 0) {
+                                        val r = reader.read(buf, 0, minOf(buf.size, remain))
+                                        if (r < 0) break
+                                        total += r; remain -= r
+                                    }
+                                    reader.read(); reader.read() // CRLF
+                                }
+                            } else {
+                                while (true) {
+                                    if (!checkAlive()) return@use 0.0
+                                    socket.soTimeout = maxOf(1000,
+                                        (deadline - System.currentTimeMillis()).toInt())
+                                    val r = ins.read(buf); if (r < 0) break; total += r
+                                }
+                            }
+                            if (total < 1_000_000) 0.0
+                            else SpeedMath.mbps(total, System.currentTimeMillis() - start)
+                        }
                 } else {
+                    // WireGuard 绑 VPN 网络测，找不到直接报错，绝不直连兜底
                     val cm = getSystemService(ConnectivityManager::class.java)
                     val vpnNet = cm?.allNetworks?.firstOrNull { net ->
                         cm.getNetworkCapabilities(net)
@@ -1592,23 +1699,24 @@ class MainActivity : Activity() {
                         speedError = "未找到 WireGuard VPN 网络，无法测速（不直连测）"
                         return@runCatching 0.0
                     }
-                    vpnNet.openConnection(url) as HttpURLConnection
-                }
-                conn.connectTimeout = 8000; conn.readTimeout = 30000; conn.setRequestProperty("User-Agent", "QingFengVPN/3.0")
-                if (conn.responseCode !in 200..299) { conn.disconnect(); return@runCatching 0.0 }
-                val start = System.currentTimeMillis(); var total = 0L
-                conn.inputStream.use { ins ->
-                    val buf = ByteArray(65536)
-                    while (true) {
-                        if (!connected || connectedNodeId != speedNodeId) {
-                            speedError = "测速中连接已断开/切换，结果作废"
-                            return@runCatching 0.0
+                    val url = URL("https://speed.cloudflare.com/__down?bytes=10000000")
+                    val conn = vpnNet.openConnection(url) as HttpURLConnection
+                    try {
+                        conn.connectTimeout = 8000; conn.readTimeout = 10000
+                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.1")
+                        if (conn.responseCode !in 200..299) return@runCatching 0.0
+                        val start = System.currentTimeMillis(); var total = 0L
+                        conn.inputStream.use { ins ->
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                if (!checkAlive()) return@runCatching 0.0
+                                val r = ins.read(buf); if (r < 0) break; total += r
+                            }
                         }
-                        val r = ins.read(buf); if (r < 0) break; total += r
-                    }
+                        if (total < 1_000_000) 0.0
+                        else SpeedMath.mbps(total, System.currentTimeMillis() - start)
+                    } finally { conn.disconnect() } // 审查#13：异常路径也关连接
                 }
-                conn.disconnect()
-                if (total < 1_000_000) 0.0 else SpeedMath.mbps(total, System.currentTimeMillis() - start)
             }.getOrDefault(0.0)
             runOnUiThread {
                 speedTesting = false
@@ -1894,6 +2002,7 @@ class MainActivity : Activity() {
         toast("已导入 ${fresh.size} 个节点" + if (list.size > fresh.size) "（重复跳过 ${list.size - fresh.size}）" else "")
         if (navigate) { tab = 2; buildRoot() } else render()
     }
+    @Suppress("ThrowsCount", "TooGenericExceptionThrown", "CyclomaticComplexMethod", "MagicNumber")
     private fun updateSubscription(manual: Boolean) {
         val url = prefs.getString("subUrl", "") ?: ""
         if (url.isBlank()) { if (manual) toast("先在「导入」填订阅链接"); return }
@@ -1904,20 +2013,26 @@ class MainActivity : Activity() {
             try {
                 if (url.startsWith("http://")) LogStore.add("警告：订阅链接是明文HTTP，可能被中间人替换节点")
                 val conn = URL(url).openConnection() as HttpURLConnection
-                conn.connectTimeout = 10000; conn.readTimeout = 20000
-                conn.setRequestProperty("User-Agent", "QingFengVPN/3.0")
-                if (conn.responseCode !in 200..299) { conn.disconnect(); throw Exception("订阅服务器返回 ${conn.responseCode}") }
-                val body = conn.inputStream.use { ins ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(65536)
-                    while (true) {
-                        val r = ins.read(buf); if (r < 0) break
-                        out.write(buf, 0, r)
-                        if (out.size() > 5 * 1024 * 1024) throw Exception("订阅内容过大（>5MB）")
+                val body = try {
+                    conn.connectTimeout = 10000; conn.readTimeout = 20000
+                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.1")
+                    if (conn.responseCode !in 200..299)
+                        throw Exception("订阅服务器返回 ${conn.responseCode}")
+                    conn.inputStream.use { ins ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(65536)
+                        val subLimitMs = 60_000L
+                        val subDeadline = System.currentTimeMillis() + subLimitMs
+                        while (true) {
+                            if (System.currentTimeMillis() > subDeadline)
+                                throw Exception("订阅拉取超时（60秒上限）")
+                            val r = ins.read(buf); if (r < 0) break
+                            out.write(buf, 0, r)
+                            if (out.size() > 5 * 1024 * 1024) throw Exception("订阅内容过大（>5MB）")
+                        }
+                        out.toString("UTF-8")
                     }
-                    out.toString("UTF-8")
-                }
-                conn.disconnect()
+                } finally { conn.disconnect() } // 审查#13
                 val (list, groups) = ConfigParser.parseAll(body)
                 runOnUiThread {
                     subUpdating = false
@@ -2006,7 +2121,7 @@ class MainActivity : Activity() {
                 .setMessage("清风 VPN 不内置任何节点、不卖节点、不收集、不上传你的数据；配置只保存在本机。\n\n请使用你自己合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。")
                 .setPositiveButton("知道了", null).show()
         })
-        content.addView(tv("清风 VPN v3.0 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
+        content.addView(tv("清风 VPN v3.1 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
     }
     private fun dnsLabel() = when (prefs.getString("dns", "system")) {
         "cloudflare" -> "Cloudflare 1.1.1.1（防泄漏推荐）"

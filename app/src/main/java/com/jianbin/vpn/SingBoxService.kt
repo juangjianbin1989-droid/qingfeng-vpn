@@ -48,6 +48,12 @@ class SingBoxService : VpnService() {
     @Volatile private var interfaceListener: InterfaceUpdateListener? = null
     @Volatile private var networkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var lastNotifiedInterface: String? = null
+    /** 默认接口通知串行化（审查#5）：回调线程与临时线程并发通知会乱序覆盖 */
+    private val notifyLock = Any()
+    /** 看门狗只盯正在执行的那一代；停止时置 -1 取消（审查#3/#8） */
+    @Volatile private var watchdogGen = -1
+    @Volatile private var executingGen = -1
+    @Volatile private var executingSince = 0L
 
     private val platform = object : PlatformInterface {
         override fun autoDetectInterfaceControl(fd: Int) {
@@ -158,14 +164,25 @@ class SingBoxService : VpnService() {
                 val allowed = includePkgs.distinct().filter { it !in excludePkgs && it != packageName }
                 if (allowed.isEmpty())
                     throw IllegalStateException("分应用允许列表过滤后为空，拒绝建立TUN（防退化全应用代理）")
+                var allowedOk = 0
                 allowed.forEach { pkg ->
                     runCatching { builder.addAllowedApplication(pkg) }
+                        .onSuccess { allowedOk++ }
                         .onFailure { CoreLog.add("分应用允许 $pkg 失败：${it.message}") }
                 }
+                // 全部添加失败时一个 allowed 都没有会退化全应用 VPN，拒绝建立（审查P3#19）
+                if (allowedOk == 0)
+                    error("分应用允许列表全部添加失败，拒绝建立TUN（防退化全应用代理）")
             } else {
                 (excludePkgs + packageName).forEach { pkg ->
                     runCatching { builder.addDisallowedApplication(pkg) }
-                        .onFailure { CoreLog.add("分应用排除 $pkg 失败：${it.message}") }
+                        .onFailure {
+                            CoreLog.add("分应用排除 $pkg 失败：${it.message}")
+                            // 本 App 必须在 TUN 外（出站/探测假设），失败拒绝建立防回环；
+                            // 其他包多为已卸载残留，跳过不卡死连接
+                            if (pkg == packageName)
+                                error("本应用排除失败，拒绝建立TUN防回环")
+                        }
                 }
             }
             CoreLog.add("openTun 调用 establish()…")
@@ -201,28 +218,16 @@ class SingBoxService : VpnService() {
             return owner
         }
         override fun getInterfaces(): NetworkInterfaceIterator {
+            // 对齐官方 SFA（审查#6）：以 allNetworks 为准枚举（带类型/网关/DNS/
+            // 计费），跳过 VPN 网络防核心选 TUN 回环，单接口失败只跳过该接口，
+            // 成功不每次写日志（核心会高频调用，日志刷屏且堵回调线程）。
             val list = mutableListOf<io.nekohasekai.libbox.NetworkInterface>()
-            runCatching {
-                val cm = getSystemService(ConnectivityManager::class.java)
-                val netInfo = mutableMapOf<String, Array<Any>>()
-                cm?.allNetworks?.forEach { net ->
-                    val lp = cm.getLinkProperties(net) ?: return@forEach
-                    val name = lp.interfaceName ?: return@forEach
-                    val caps = cm.getNetworkCapabilities(net)
-                    val type = when {
-                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> Libbox.InterfaceTypeWIFI
-                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> Libbox.InterfaceTypeCellular
-                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> Libbox.InterfaceTypeEthernet
-                        else -> Libbox.InterfaceTypeOther
-                    }
-                    val gateways = lp.routes.filter { it.isDefaultRoute && it.gateway != null }
-                        .mapNotNull { it.gateway?.hostAddress?.substringBefore("%") }
-                    val dns = lp.dnsServers.mapNotNull { it.hostAddress?.substringBefore("%") }
-                    val metered = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
-                    netInfo[name] = arrayOf(type, gateways, dns, metered)
-                }
-                for (ni in NetworkInterface.getNetworkInterfaces()) {
-                    if (!ni.isUp || ni.isLoopback) continue
+            val seen = mutableSetOf<String>()
+            fun addInterface(name: String, type: Int, gateways: List<String>,
+                             dns: List<String>, metered: Boolean) {
+                if (seen.add(name)) runCatching {
+                    val ni = NetworkInterface.getByName(name)
+                    if (ni != null && ni.isUp && !ni.isLoopback) {
                     val item = io.nekohasekai.libbox.NetworkInterface()
                     item.name = ni.name
                     item.index = ni.index
@@ -233,21 +238,54 @@ class SingBoxService : VpnService() {
                         ia.address?.hostAddress?.substringBefore("%")?.let { "$it/${ia.networkPrefixLength}" }
                     } ?: emptyList()
                     item.addresses = stringIterator(addrs)
-                    var flags = 0x1 // IFF_UP
+                    // Linux IFF 标志：UP|RUNNING 为核心判可用接口的关键位
+                    var flags = IFF_UP or IFF_RUNNING
                     if (runCatching { ni.supportsMulticast() }.getOrDefault(false)) flags = flags or 0x1000
-                    if (runCatching { ni.isPointToPoint }.getOrDefault(false)) flags = flags or 0x10 else flags = flags or 0x2
+                    if (runCatching { ni.isPointToPoint }.getOrDefault(false)) flags = flags or 0x10
+                    else flags = flags or 0x2 // IFF_BROADCAST
                     item.flags = flags
-                    val info = netInfo[ni.name]
-                    item.type = (info?.get(0) as? Int) ?: Libbox.InterfaceTypeOther
-                    @Suppress("UNCHECKED_CAST")
-                    item.setGateway(stringIterator((info?.get(1) as? List<String>) ?: emptyList()))
-                    @Suppress("UNCHECKED_CAST")
-                    item.setDNSServer(stringIterator((info?.get(2) as? List<String>) ?: emptyList()))
-                    item.metered = (info?.get(3) as? Boolean) ?: false
+                    item.type = type
+                    item.setGateway(stringIterator(gateways))
+                    item.setDNSServer(stringIterator(dns))
+                    item.metered = metered
                     list.add(item)
+                    }
+                }.onFailure { CoreLog.add("枚举接口 $name 失败已跳过：${it.message}") }
+            }
+            runCatching {
+                val cm = getSystemService(ConnectivityManager::class.java)
+                val vpnNames = mutableSetOf<String>()
+                cm?.allNetworks?.forEach { net ->
+                    runCatching {
+                        val caps = cm.getNetworkCapabilities(net)
+                        val lp = cm.getLinkProperties(net) ?: return@runCatching
+                        val name = lp.interfaceName ?: return@runCatching
+                        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                            vpnNames.add(name); return@runCatching
+                        }
+                        val type = when {
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> Libbox.InterfaceTypeWIFI
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> Libbox.InterfaceTypeCellular
+                            caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> Libbox.InterfaceTypeEthernet
+                            else -> Libbox.InterfaceTypeOther
+                        }
+                        val gateways = lp.routes.filter { it.isDefaultRoute && it.gateway != null }
+                            .mapNotNull { it.gateway?.hostAddress?.substringBefore("%") }
+                        val dns = lp.dnsServers.mapNotNull { it.hostAddress?.substringBefore("%") }
+                        val metered = caps?.hasCapability(
+                            NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
+                        addInterface(name, type, gateways, dns, metered)
+                    }.onFailure { CoreLog.add("枚举网络失败已跳过：${it.message}") }
+                }
+                if (list.isEmpty()) {
+                    // allNetworks 无结果时兜底枚举系统接口（仍排除 loopback/VPN 名）
+                    for (ni in NetworkInterface.getNetworkInterfaces()) {
+                        if (ni.name in vpnNames) continue
+                        addInterface(ni.name, Libbox.InterfaceTypeOther,
+                            emptyList(), emptyList(), false)
+                    }
                 }
             }.onFailure { CoreLog.add("枚举网卡失败：${it.message}") }
-            CoreLog.add("getInterfaces 返回 ${list.size} 个接口")
             val iter = list.iterator()
             return object : NetworkInterfaceIterator {
                 override fun hasNext() = iter.hasNext()
@@ -268,28 +306,37 @@ class SingBoxService : VpnService() {
         }
         override fun startDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {
             interfaceListener = l
-            lastNotifiedInterface = null
-            runCatching {
-                val cm = getSystemService(ConnectivityManager::class.java) ?: return
-                if (networkCallback == null) {
-                    val cb = object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) = notifyDefaultInterface()
-                        override fun onLost(network: Network) = notifyDefaultInterface()
-                        override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) =
-                            notifyDefaultInterface()
-                        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
-                            notifyDefaultInterface()
-                    }
-                    // 注册成功后才发布；先赋值再注册若抛错会留下“已注册”假状态，
-                    // 后续启动因非空永不再注册（apikey审查#9）
-                    cm.registerDefaultNetworkCallback(cb)
-                    networkCallback = cb
+            synchronized(notifyLock) { lastNotifiedInterface = null }
+            registerNetworkCallback(l, attempt = 0)
+            Thread { notifyDefaultInterface() }.apply { isDaemon = true }.start()
+        }
+        /** 注册失败有界重试（审查P2#6）：只通知一次的话之后换网核心收不到变更 */
+        private fun registerNetworkCallback(l: InterfaceUpdateListener?, attempt: Int) {
+            if (interfaceListener === l) runCatching {
+                val cm = getSystemService(ConnectivityManager::class.java)
+                if (cm != null && networkCallback == null) {
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    // 用回调给的 network（审查#5）：再查 activeNetwork 有竞态，
+                    // 旧回调可能读到新网络或反之；onLost 的网络已失效才重查
+                    override fun onAvailable(network: Network) = notifyDefaultInterface(network)
+                    override fun onLost(network: Network) = notifyDefaultInterface()
+                    override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) =
+                        notifyDefaultInterface(network, lp)
+                    override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
+                        notifyDefaultInterface(network)
                 }
-                Thread { notifyDefaultInterface() }.apply { isDaemon = true }.start()
+                // 注册成功后才发布；先赋值再注册若抛错会留下"已注册"假状态
+                cm.registerDefaultNetworkCallback(cb)
+                networkCallback = cb
+                }
             }.onFailure {
                 networkCallback = null
-                CoreLog.add("默认接口监控启动失败：${it.message}（仍尝试主动通知一次）")
-                Thread { notifyDefaultInterface() }.apply { isDaemon = true }.start()
+                CoreLog.add("默认接口监控注册失败（第${attempt + 1}次）：${it.message}")
+                if (attempt < 3) Thread {
+                    Thread.sleep(RETRY_BASE_MS * (attempt + 1))
+                    registerNetworkCallback(l, attempt + 1)
+                }.apply { isDaemon = true }.start()
+                else CoreLog.add("默认接口监控注册多次失败，换网可能需重连")
             }
         }
         override fun closeDefaultInterfaceMonitor(l: InterfaceUpdateListener?) {
@@ -321,6 +368,10 @@ class SingBoxService : VpnService() {
             .onFailure { CoreLog.add("丢弃CommandServer($reason) closeService异常：${it.message}") }
         runCatching { srv.close() }
             .onFailure { CoreLog.add("丢弃CommandServer($reason) close异常：${it.message}") }
+        // 释放 Go 侧引用（审查#7）：只 close 不 destroyRef 时 Go 对象等 GC
+        // 队列回收，频繁重连累积；destroy 后 GC 再 destroy 同 refnum 为空操作
+        runCatching { go.Seq.destroyRef(srv.refnum) }
+            .onFailure { CoreLog.add("丢弃CommandServer($reason) destroyRef异常：${it.message}") }
     }
 
     private fun stringIterator(values: List<String>): StringIterator {
@@ -332,45 +383,65 @@ class SingBoxService : VpnService() {
         }
     }
 
-    private fun notifyDefaultInterface() {
-        val l = interfaceListener ?: return
-        runCatching {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            // 本 App 被排除在 TUN 外，activeNetwork 一般是底层网络；但不只靠此推断，
-            // 显式跳过 VPN 网络，找第一个非 VPN 的可用网络
-            var net = cm?.activeNetwork
-            if (net != null && cm.getNetworkCapabilities(net)
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                net = cm.allNetworks.firstOrNull { n ->
-                    val c = cm.getNetworkCapabilities(n)
+    /**
+     * 通知核心默认接口（审查#5）：全程持 notifyLock 串行化，回调给的 network
+     * 优先（onLost/初始通知才重查 activeNetwork）；去重标记在通知成功后才写，
+     * 通知抛错时下次回调能重试，不被去重吞掉。
+     */
+    @Suppress("CyclomaticComplexMethod")
+    private fun notifyDefaultInterface(hint: Network? = null,
+                                       hintLp: android.net.LinkProperties? = null) {
+        synchronized(notifyLock) {
+            val l = interfaceListener ?: return
+            runCatching {
+                val cm = getSystemService(ConnectivityManager::class.java)
+                var net: Network? = hint?.takeIf { n ->
+                    val c = cm?.getNetworkCapabilities(n)
                     c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                         c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 }
-            }
-            val lp = net?.let { cm.getLinkProperties(it) }
-            val name = lp?.interfaceName
-            if (name.isNullOrEmpty() || net == null) {
-                runCatching { setUnderlyingNetworks(null) } // 清旧关联，跟随系统默认
-                if (lastNotifiedInterface != "") {
-                    lastNotifiedInterface = ""
-                    l.updateDefaultInterface("", -1, false, false)
+                if (net == null) {
+                    // 本 App 被排除在 TUN 外，activeNetwork 一般是底层网络；但不只靠
+                    // 此推断，显式跳过 VPN 网络，找第一个非 VPN 的可用网络
+                    net = cm?.activeNetwork
+                    if (net != null && cm.getNetworkCapabilities(net)
+                            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                        net = cm.allNetworks.firstOrNull { n ->
+                            val c = cm.getNetworkCapabilities(n)
+                            c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        }
+                    }
                 }
-            } else {
-                // underlying 关联每次都更新，不被下面的通知去重跳过（换网时接口名
-                // 可能相同但 Network 已变，旧关联会指向失效网络）
-                runCatching { setUnderlyingNetworks(arrayOf(net)) }
-                val index = runCatching { NetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
-                val caps = cm.getNetworkCapabilities(net)
-                val expensive = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
-                // key 含网络身份+地址+DNS：同名接口换网/改地址也要重新通知核心
-                val addrs = lp.linkAddresses.map { it.toString() }.sorted().joinToString(",")
-                val dns = lp.dnsServers.mapNotNull { it.hostAddress }.sorted().joinToString(",")
-                val key = "${net.networkHandle}/$name/$index/$expensive/$addrs/$dns"
-                if (key == lastNotifiedInterface) return // 去重，避免核心反复重置连接
-                lastNotifiedInterface = key
-                l.updateDefaultInterface(name, index, expensive, false)
-            }
-        }.onFailure { CoreLog.add("通知默认接口失败：${it.message}") }
+                val lp = if (net != null && net == hint && hintLp != null) hintLp
+                    else net?.let { cm?.getLinkProperties(it) }
+                val name = lp?.interfaceName
+                if (name.isNullOrEmpty() || net == null) {
+                    if (lastNotifiedInterface != "") {
+                        l.updateDefaultInterface("", -1, false, false)
+                        lastNotifiedInterface = "" // 成功后才记去重
+                    }
+                    runCatching { setUnderlyingNetworks(null) } // 清旧关联，跟随系统默认
+                } else {
+                    val index = runCatching { NetworkInterface.getByName(name)?.index ?: -1 }
+                        .getOrDefault(-1)
+                    val caps = cm?.getNetworkCapabilities(net)
+                    val expensive = caps?.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true
+                    // key 含网络身份+地址+DNS：同名接口换网/改地址也要重新通知核心
+                    val addrs = lp.linkAddresses.map { it.toString() }.sorted().joinToString(",")
+                    val dns = lp.dnsServers.mapNotNull { it.hostAddress }.sorted().joinToString(",")
+                    val key = "${net.networkHandle}/$name/$index/$expensive/$addrs/$dns"
+                    if (key != lastNotifiedInterface) {
+                        l.updateDefaultInterface(name, index, expensive, false)
+                        lastNotifiedInterface = key // 成功后才记去重（审查#5）
+                    }
+                    // underlying 关联每次都更新，不被通知去重跳过（换网时接口名
+                    // 可能相同但 Network 已变，旧关联会指向失效网络）
+                    runCatching { setUnderlyingNetworks(arrayOf(net)) }
+                }
+            }.onFailure { CoreLog.add("通知默认接口失败：${it.message}") }
+        }
     }
 
     private val handler = object : CommandServerHandler {
@@ -403,6 +474,17 @@ class SingBoxService : VpnService() {
         CoreLog.init(this)
         if (intent?.action == ACTION_STOP) {
             val myGen = generation.incrementAndGet()
+            watchdogGen = -1 // 停止看门狗，防它随后误杀（审查#3）
+            // 启动卡在 native 时停止任务排在串行队列尾，TUN 黑洞最长等看门狗
+            // 45 秒（审查P1#3）：执行已超 12 秒未完成直接杀核心进程自恢复
+            val execGen = executingGen
+            if (execGen in 1 until myGen && completedGen < execGen &&
+                System.currentTimeMillis() - executingSince > STUCK_STOP_MS) {
+                CoreLog.add("停止时启动已卡${(System.currentTimeMillis() - executingSince) / 1000}秒，终止核心进程恢复")
+                CoreState.write(this, false, step = "已停止", session = "$instanceId:stopped")
+                CoreLog.flush(FLUSH_MS)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
             // 主进程以 startForegroundService 发停止（后台 startService 会被拒绝），
             // 先前台化再停，避免 FGS 超时/停止指令丢失
             startForegroundNotification()
@@ -421,51 +503,66 @@ class SingBoxService : VpnService() {
         if (!startForegroundNotification()) {
             // 前台化失败继续起核心会被系统杀/FGS 超时崩溃，直接报错停本次启动
             CoreLog.add("sing-box启动失败：前台服务启动失败")
-            CoreState.write(this, false, "前台服务启动失败", session = "$instanceId:fgfail")
+            if (CoreState.read(this)?.isAlive() != true)
+                CoreState.write(this, false, "前台服务启动失败", session = "$instanceId:fgfail")
             stopSelfResult(startId); return START_NOT_STICKY
         }
         val config = intent?.getStringExtra("config") ?: run {
             CoreLog.add("sing-box启动失败：无配置")
-            CoreState.write(this, false, "无配置", session = "$instanceId:noconfig")
+            if (CoreState.read(this)?.isAlive() != true)
+                CoreState.write(this, false, "无配置", session = "$instanceId:noconfig")
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelfResult(startId); return START_NOT_STICKY
         }
         val myGen = generation.incrementAndGet()
+        // 主进程本次连接的 session 标识（审查#2）：状态 session 带上它，
+        // 主进程 poll 只认本 session，旧核心心跳不能冒充新连接成功
+        val clientSession = intent?.getStringExtra("clientSession") ?: ""
         // 立即发布本会话 starting，避免主进程读到上一会话残留的 running=true
-        CoreState.write(this, false, step = "starting", session = sessionId(myGen))
-        coreExecutor.execute { startCoreLocked(config, myGen, excludedSnapshot) }
-        // 看门狗：8 秒记步骤；45 秒 native 仍未返回则判定卡死，杀掉 :singbox
-        // 专用进程自恢复（主进程不受影响，下次连接会重建核心进程）。
-        // Future.cancel/中断对 Go native 调用无效，进程级恢复是唯一硬超时手段。
-        Thread {
-            Thread.sleep(8000)
-            if (completedGen < myGen) {
-                CoreLog.add("启动已超8秒，当前停在步骤：${CoreState.read(this)?.step ?: "未知"}")
-                Thread.sleep(37000)
-                if (completedGen < myGen) {
-                    CoreLog.add("核心启动45秒未返回，判定native卡死，终止核心进程自恢复")
-                    CoreState.write(this, false, "核心启动卡死，已终止核心进程，请重试",
-                        session = sessionId(myGen))
-                    android.os.Process.killProcess(android.os.Process.myPid())
-                }
-            }
-        }.apply { isDaemon = true }.start()
+        CoreState.write(this, false, step = "starting", session = sessionId(myGen, clientSession))
+        coreExecutor.execute {
+            startCoreLocked(config, myGen, excludedSnapshot, clientSession, startId) }
         return START_NOT_STICKY
     }
 
     /** 只在 coreExecutor 单线程上跑：启动/停止串行，不互相覆盖 */
-    private fun sessionId(gen: Int) = "$instanceId:gen$gen"
+    private fun sessionId(gen: Int, clientSession: String = "") =
+        "$instanceId:gen$gen" + if (clientSession.isEmpty()) "" else ":$clientSession"
 
-    private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List<String>) {
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List<String>,
+                                clientSession: String, startId: Int) {
+        executingGen = myGen; executingSince = System.currentTimeMillis()
+        // 看门狗从实际执行起算（审查#8）：排队等待不计入 45 秒，排队久不误杀；
+        // 8 秒记步骤，45 秒 native 未返回判定卡死杀 :singbox 进程自恢复。
+        // Future.cancel/中断对 Go native 调用无效，进程级恢复是唯一硬超时手段。
+        watchdogGen = myGen
+        Thread {
+            Thread.sleep(8000)
+            if (watchdogGen == myGen && completedGen < myGen) {
+                CoreLog.add("启动已超8秒，当前停在步骤：${CoreState.read(this)?.step ?: "未知"}")
+                Thread.sleep(37000)
+                if (watchdogGen == myGen && completedGen < myGen) {
+                    CoreLog.add("核心启动45秒未返回，判定native卡死，终止核心进程自恢复")
+                    CoreState.write(this, false, "核心启动卡死，已终止核心进程，请重试",
+                        session = sessionId(myGen, clientSession))
+                    CoreLog.flush(FLUSH_MS)
+                    android.os.Process.killProcess(android.os.Process.myPid())
+                }
+            }
+        }.apply { isDaemon = true; name = "singbox-watchdog" }.start()
         requestExcludedApps = excludedSnapshot
         fun step(name: String) {
             CoreLog.add("启动步骤：$name")
             if (generation.get() == myGen)
-                CoreState.write(this, false, step = name, session = sessionId(myGen))
+                CoreState.write(this, false, step = name, session = sessionId(myGen, clientSession))
         }
         try {
-            step("解压规则集")
-            extractRuleSets()
+            // 只在配置真引用规则集时提取（审查P2#13）：全局模式 asset 缺失不该启动失败
+            if (config.contains("\"rule_set\"")) {
+                step("解压规则集")
+                extractRuleSets()
+            }
             val opt = SetupOptions()
             opt.basePath = filesDir.absolutePath
             opt.workingPath = filesDir.absolutePath
@@ -498,7 +595,10 @@ class SingBoxService : VpnService() {
             step("CommandServer.start")
             srv.start()
             if (generation.get() != myGen) {
+                // 过期启动的 CommandServer 立即丢弃不残留（审查P3#17）
                 CoreLog.add("sing-box启动已取消（有更新的连接/断开请求）")
+                runCatching { tunFd?.close() }; tunFd = null
+                discardServerLocked("start-stale")
                 return
             }
             step("startOrReloadService（建TUN/起出站）")
@@ -509,38 +609,52 @@ class SingBoxService : VpnService() {
                 return
             }
             step("核心回报启动完成")
-            CoreState.write(this, true, step = "核心已启动", session = sessionId(myGen))
+            CoreState.write(this, true, step = "核心已启动", session = sessionId(myGen, clientSession))
             CoreLog.add("sing-box核心已启动")
-            startHeartbeat(myGen)
+            startHeartbeat(myGen, clientSession)
         } catch (t: Throwable) {
             CoreLog.add("sing-box启动失败：${t.javaClass.simpleName}: ${t.message}")
             if (generation.get() != myGen) {
                 // 已被更新请求取代：半坏 CommandServer 立即丢弃不复用，
                 // 状态由新请求负责写，这里不覆盖
-                discardServerLocked("start-failed-stale")
                 runCatching { tunFd?.close() }; tunFd = null
+                discardServerLocked("start-failed-stale")
             }
             if (generation.get() == myGen) {
                 // 清理与发布终态分离：stopCoreLocked 保留错误写入，
                 // 否则错误刚写就被清理函数的 running=false 覆盖（apikey审查#3）
                 stopCoreLocked(error = "${t.javaClass.simpleName}: ${t.message ?: "未知错误"}",
-                    session = sessionId(myGen))
-                stopSelf()
+                    session = sessionId(myGen, clientSession))
+                stopSelfResult(startId) // 只停本次启动，不误停更新的 start（审查#8）
             }
         } finally {
             if (completedGen < myGen) completedGen = myGen
+            if (watchdogGen == myGen) watchdogGen = -1
+            if (executingGen == myGen) executingGen = -1
         }
     }
 
     /** 运行期心跳：每 10 秒刷新状态 ts，主进程以 35 秒新鲜度判存活；
      *  核心进程崩溃/被杀后心跳停，残留 running=true 不再被当成已连接 */
-    private fun startHeartbeat(gen: Int) {
+    private fun startHeartbeat(gen: Int, clientSession: String) {
         heartbeatGen = gen
         Thread {
-            while (heartbeatGen == gen && generation.get() == gen) {
+            var alive = true
+            while (alive && heartbeatGen == gen && generation.get() == gen) {
                 Thread.sleep(10000)
-                if (heartbeatGen != gen || generation.get() != gen) break
-                CoreState.write(this, true, step = "核心已启动", session = sessionId(gen))
+                if (heartbeatGen == gen && generation.get() == gen) {
+                    // 心跳查核心健康（审查P2#5）：CommandServer/TUN 已不在就不再
+                    // 续写假 running，写终态让界面对账断开
+                    if (server == null || tunFd == null) {
+                        CoreLog.add("心跳发现核心/TUN已不在，停止续写运行状态")
+                        CoreState.write(this, false, "核心已停止", step = "已停止",
+                            session = sessionId(gen, clientSession))
+                        alive = false
+                    } else {
+                        CoreState.write(this, true, step = "核心已启动",
+                            session = sessionId(gen, clientSession))
+                    }
+                }
             }
         }.apply { isDaemon = true; name = "singbox-heartbeat" }.start()
     }
@@ -571,12 +685,13 @@ class SingBoxService : VpnService() {
         nm.createNotificationChannel(
             NotificationChannel("vpn", "VPN连接", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
-            this, 101, Intent(this, MainActivity::class.java).setAction("com.jianbin.vpn.OPEN")
+            this, 101, Intent(this, MainActivity::class.java).setAction(ControlAuth.ACTION_OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getActivity(
-            this, 102, Intent(this, MainActivity::class.java).setAction("com.jianbin.vpn.DISCONNECT")
+            this, 102, Intent(this, MainActivity::class.java).setAction(ControlAuth.ACTION_DISCONNECT)
                 .putExtra("disconnect", true)
+                .putExtra(ControlAuth.EXTRA_TOKEN, ControlAuth.token(this))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notif = Notification.Builder(this, "vpn")
@@ -598,26 +713,33 @@ class SingBoxService : VpnService() {
     /** 只在 coreExecutor 单线程上跑（onDestroy/onRevoke 除外，那时进程将亡） */
     private fun stopCoreLocked(error: String? = null, session: String? = null) {
         heartbeatGen = -1
+        watchdogGen = -1 // 停止看门狗（审查#3）
+        // 停止顺序（审查#3）：先关 TUN 断流量黑洞，再 closeService 关核心；
+        // 反过来核心先关、TUN 还在时流量进黑洞且 VPN 图标残留
+        runCatching { tunFd?.close() }
+        tunFd = null
         discardServerLocked("stop")
         interfaceListener = null
         unregisterNetworkCallback()
-        runCatching { tunFd?.close() }
-        tunFd = null
-        // 状态对账：新实例已接管（session 属另一实例）时，旧实例 onDestroy 的
-        // 停止不能覆盖新实例的 running=true；本实例的错误终态照常写入
-        val cur = CoreState.read(this)
-        val curSession = cur?.session
-        if (session != null || curSession.isNullOrEmpty() ||
-            curSession.startsWith("$instanceId:")) {
+        // 状态对账（审查P2#14）：带 session 也校验 owner——当前状态已属更新
+        // 会话/新实例时，旧终态不覆盖新 running；无 session 时只写本实例的
+        val curSession = CoreState.read(this)?.session
+        val mayWrite = when {
+            curSession.isNullOrEmpty() -> true
+            session != null -> curSession == session
+            else -> curSession.startsWith("$instanceId:")
+        }
+        if (mayWrite) {
             CoreState.write(this, false, error, step = "已停止",
                 session = session ?: "$instanceId:stopped")
         } else {
-            CoreLog.add("旧服务实例停止：状态已被新实例接管，不覆盖")
+            CoreLog.add("停止状态未写入：当前状态已属更新会话，不覆盖")
         }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     override fun onDestroy() {
+        watchdogGen = -1; heartbeatGen = -1
         generation.incrementAndGet()
         // 停止任务排在串行队列尾：已排队的启动先被 generation 作废/完成，再关核心；
         // stopCoreLocked 按 owner 写状态，不覆盖新实例
@@ -626,6 +748,7 @@ class SingBoxService : VpnService() {
         super.onDestroy()
     }
     override fun onRevoke() {
+        watchdogGen = -1
         CoreLog.add("VPN授权被系统收回")
         val myGen = generation.incrementAndGet()
         coreExecutor.execute {
@@ -637,6 +760,11 @@ class SingBoxService : VpnService() {
 
     companion object {
         const val ACTION_STOP = "com.jianbin.vpn.SINGBOX_STOP"
+        private const val IFF_UP = 0x1
+        private const val IFF_RUNNING = 0x40
+        private const val RETRY_BASE_MS = 2000L
+        private const val STUCK_STOP_MS = 12_000L
+        private const val FLUSH_MS = 300L
         @Volatile private var setupDone = false
     }
 }

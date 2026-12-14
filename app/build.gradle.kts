@@ -10,8 +10,8 @@ android {
         applicationId = "com.jianbin.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 29
-        versionName = "2.9"
+        versionCode = 31
+        versionName = "3.1"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

@@ -77,7 +77,9 @@ data class ProxyNode(
                 "kcp", "mkcp" -> return "kcp 传输层暂不支持，这个节点连不上"
                 else -> return "未知传输层 ${n.network}，暂不支持"
             }
-            if (n.network == "quic" && n.security !in listOf("tls", "reality"))
+            // trojan 等协议 security="" 是隐含 TLS，不能误拦 quic（v3.1审查#11）
+            val implicitTls = n.protocol in listOf("trojan", "hysteria2", "tuic", "anytls")
+            if (n.network == "quic" && !implicitTls && n.security !in listOf("tls", "reality"))
                 return "quic 传输层必须配 TLS，这个节点配置不完整"
             if (n.flow.isNotEmpty() && (n.network !in listOf("tcp", "") ||
                     n.security !in listOf("tls", "reality")))
@@ -115,7 +117,7 @@ data class ProxyNode(
                 val h = it.trim(); h.isEmpty() || (!DnsValidate.isHostname(h) && !DnsValidate.isIpLiteral(h)) })
             return "节点 Host 头格式无效：${n.host}"
         if (n.alpn.isNotEmpty() && n.alpn.split(",").any {
-                !it.matches(Regex("^[a-z0-9][a-z0-9._-]*$")) })
+                !it.matches(Regex("^[a-z0-9][a-z0-9._/-]*[a-z0-9]$|^[a-z0-9]$")) })
             return "节点 ALPN 格式无效：${n.alpn}"
         if (n.alterId < 0) return "VMess alterId 不能为负数"
         if (n.protocol == "shadowsocks" && n.method.startsWith("2022-")) {
@@ -160,6 +162,20 @@ data class ProxyNode(
                 return "TUIC udp_relay_mode（${n.udpRelayMode}）不支持"
         }
         return null
+    }
+
+    /** 非阻断告警：IP 节点无 SNI 时证书按 IP 校验大概率失败，连接前明示（审查P2#12） */
+    fun warningReason(): String? {
+        val n = normalized()
+        val tlsLike = n.protocol in listOf("trojan", "hysteria2", "tuic", "anytls") ||
+            n.security in listOf("tls", "reality")
+        return when {
+            tlsLike && n.sni.isEmpty() && DnsValidate.isIpLiteral(n.server) && !n.insecure ->
+                "节点是 IP 且未填 SNI，TLS 证书校验可能失败（建议补 sni）"
+            n.security == "reality" && n.sni.isEmpty() ->
+                "Reality 节点未填 SNI，握手可能被服务端拒绝（建议补 sni）"
+            else -> null
+        }
     }
 }
 
@@ -841,15 +857,26 @@ private fun ProxyNode.toLinkNormalized(): String {
 object SingBoxConfig {
     const val MIXED_PORT = 18080
     const val TUN_MTU = 9000
+    // 配置生成长函数为存量形态（原在 detekt baseline，签名加凭据参数后豁免失效）
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
     fun build(
         n: ProxyNode, mode: ProxyMode, custom: List<ProxyRule>,
         dnsOpt: DnsOptions = DnsOptions(),
         groupOutbounds: Map<String, ProxyNode> = emptyMap(),
         ruleSetDir: String? = null,
-        lanBypass: Boolean = true
+        lanBypass: Boolean = true,
+        mixedUser: String = "",
+        mixedPassword: String = ""
     ): String {
         fun isIp(v: String) = DnsValidate.isIpLiteral(v)
-        val plainFirst = dnsOpt.plainDns?.split(",")?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        // 多 DNS 全生效（v3.1审查#9）：sing-box 无 DNS fallback/group server 类型，
+        // 按角色分配使每个地址都进活路径——第1个=直连(CN分流/直连final)，
+        // 第2个=远程(经代理TCP)或引导解析，末个=引导解析；预设双DNS两条都真用。
+        val plainList = dnsOpt.plainDns?.split(",")?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }?.distinct() ?: emptyList()
+        val plainFirst = plainList.firstOrNull()
+        val plainSecond = plainList.getOrNull(1)
+        val bootstrapIp = plainList.lastOrNull() ?: "223.5.5.5"
         if (!dnsOpt.plainDns.isNullOrBlank())
             require(DnsValidate.validatePlainDnsList(dnsOpt.plainDns) == null) {
                 DnsValidate.validatePlainDnsList(dnsOpt.plainDns) ?: "普通DNS无效" }
@@ -862,6 +889,19 @@ object SingBoxConfig {
         val dnsServers = JSONArray()
         dnsServers.put(JSONObject().put("type", "udp").put("tag", "dns-direct")
             .put("server", plainFirst ?: "223.5.5.5"))
+        // 引导解析单独建模、泄漏收敛（审查#9）：只有节点域名与 DoH/DoT 主机名走
+        // dns-bootstrap，业务域名 final=dns-remote 经代理。国内 DoH IP（阿里）用
+        // 加密 DoH 直连引导（IP字面量无需再解析、无明文UDP泄漏）；其余用末个
+        // plain DNS 的 UDP（国外 DoH 直连易被阻断，不拿可用性换加密）。
+        val bootstrapDohName = mapOf("223.5.5.5" to "dns.alidns.com",
+            "223.6.6.6" to "dns.alidns.com")[bootstrapIp]
+        dnsServers.put(if (bootstrapDohName != null)
+            JSONObject().put("type", "https").put("tag", "dns-bootstrap")
+                .put("server", bootstrapIp).put("path", "/dns-query")
+                .put("tls", JSONObject().put("enabled", true)
+                    .put("server_name", bootstrapDohName))
+        else JSONObject().put("type", "udp").put("tag", "dns-bootstrap")
+            .put("server", bootstrapIp))
         // 无 detour = 直连；detour 到空 direct 出站会让核心启动失败
         val remote = when {
             dnsOpt.doh.isNotBlank() -> {
@@ -877,7 +917,7 @@ object SingBoxConfig {
                             .put("server_name", dohHost))
                     }
                     .put("path", "/" + dohBody.substringAfter("/", "dns-query"))
-                    .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-direct")
+                    .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-bootstrap")
             }
             dnsOpt.dot.isNotBlank() -> {
                 val hp = ConfigParser.endpointHostPort(dnsOpt.dot.removePrefix("tls://"))
@@ -889,12 +929,12 @@ object SingBoxConfig {
                         if (!isIp(dotHost)) put("tls", JSONObject().put("enabled", true)
                             .put("server_name", dotHost))
                     }
-                    .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-direct")
+                    .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-bootstrap")
             }
             // 远程 DNS 走 TCP：不依赖节点 UDP 中继（VLESS 等节点 UDP 不通时
             // UDP DNS 全灭表现为连上却上不了网，SOCKS TCP 探测却能通过）
             else -> JSONObject().put("type", "tcp").put("tag", "dns-remote")
-                .put("server", plainFirst ?: "1.1.1.1")
+                .put("server", plainSecond ?: plainFirst ?: "1.1.1.1")
                 .apply { if (dnsDetour != null) put("detour", dnsDetour) }
         }
         dnsServers.put(remote)
@@ -908,6 +948,23 @@ object SingBoxConfig {
         if (validHosts.isNotEmpty()) dnsRules.put(JSONObject()
             .put("domain", JSONArray(validHosts.keys.toList())).put("server", "dns-hosts"))
         if (mode == ProxyMode.RULE) {
+            // REJECT 域名在 DNS 层先拒，不向远程 DNS 暴露查询（审查P3#21）
+            for (r in custom.filter { it.action == RuleAction.REJECT &&
+                    it.type != RuleType.IP_CIDR }) {
+                val dr = JSONObject().put("action", "reject")
+                when (r.type) {
+                    RuleType.DOMAIN_SUFFIX -> dr.put("domain_suffix",
+                        JSONArray().put(r.value.removePrefix("*.")))
+                    RuleType.DOMAIN_KEYWORD -> dr.put("domain_keyword", JSONArray().put(r.value))
+                    RuleType.IP_CIDR -> {}
+                }
+                dnsRules.put(dr)
+            }
+            // 自定义直连域名用直连 DNS 解析，与直连路由出口一致（审查P3#22收敛）
+            val directDomains = custom.filter { it.action == RuleAction.DIRECT &&
+                it.type == RuleType.DOMAIN_SUFFIX }.map { it.value.removePrefix("*.") }
+            if (directDomains.isNotEmpty()) dnsRules.put(JSONObject()
+                .put("domain_suffix", JSONArray(directDomains)).put("server", "dns-direct"))
             if (dnsOpt.split) dnsRules.put(JSONObject()
                 .put("rule_set", JSONArray().put("geosite-cn")).put("server", "dns-direct"))
         }
@@ -916,12 +973,13 @@ object SingBoxConfig {
         routeRules.put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
         for (r in if (mode == ProxyMode.RULE) custom else emptyList()) {
             val rule = JSONObject()
+            // 动作权威（审查P2#10）：DIRECT/REJECT 时残留 group 不得覆盖动作
             when {
                 r.action == RuleAction.REJECT -> rule.put("action", "reject")
+                r.action == RuleAction.DIRECT -> rule.put("outbound", "direct")
                 r.group.isNotBlank() && groupOutbounds.containsKey(r.group) ->
                     rule.put("outbound", "group:" + r.group)
-                else -> rule.put("outbound",
-                    when (r.action) { RuleAction.DIRECT -> "direct"; else -> "proxy" })
+                else -> rule.put("outbound", "proxy")
             }
             when (r.type) {
                 RuleType.DOMAIN_SUFFIX -> rule.put("domain_suffix", JSONArray().put(r.value.removePrefix("*.")))
@@ -959,14 +1017,18 @@ object SingBoxConfig {
                     .put("dns_mode", "hijack")
                     .put("auto_route", true).put("strict_route", true).put("stack", "mixed"))
                 // 本地 SOCKS 入口：App 本身被排除在 TUN 外，出站探测/下载测速
-                // 必须经它才真正走代理，否则测的是直连（假测速）
+                // 必须经它才真正走代理，否则测的是直连（假测速）。每会话随机
+                // 凭据认证（审查#1）：同机其他 App 不能借它绕分应用排除走代理。
                 .put(JSONObject().put("type", "mixed").put("tag", "mixed-in")
-                    .put("listen", "127.0.0.1").put("listen_port", MIXED_PORT)))
+                    .put("listen", "127.0.0.1").put("listen_port", MIXED_PORT)
+                    .apply { if (mixedPassword.isNotEmpty()) put("users", JSONArray().put(
+                        JSONObject().put("username", mixedUser.ifEmpty { "qingfeng" })
+                            .put("password", mixedPassword))) }))
             .put("outbounds", outbounds)
             .put("route", JSONObject().put("rules", routeRules)
                 .put("final", if (mode == ProxyMode.DIRECT) "direct" else "proxy")
                 .put("auto_detect_interface", true)
-                .put("default_domain_resolver", "dns-direct")
+                .put("default_domain_resolver", "dns-bootstrap")
                 .apply { if (mode == ProxyMode.RULE) put("rule_set", JSONArray()
                     .put(ruleSet("geosite-cn", "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs"))
                     .put(ruleSet("geoip-cn", "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs"))) })
@@ -1010,7 +1072,7 @@ object SingBoxConfig {
         val n = raw.normalized()
         val o = JSONObject().put("type", n.protocol).put("tag", tag)
             .put("server", n.server).put("server_port", n.port)
-            .put("domain_resolver", "dns-direct")
+            .put("domain_resolver", "dns-bootstrap")
         when (n.protocol) {
             "vless" -> {
                 o.put("uuid", n.uuid)

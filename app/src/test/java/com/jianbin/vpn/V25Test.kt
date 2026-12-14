@@ -13,7 +13,7 @@ class V25Test {
         assertTrue(json.contains("\"type\":\"ws\""))
         assertTrue(json.contains("/ws-path"))
         assertTrue(json.contains("\"Host\":\"cdn.example.com\""))
-        assertTrue(json.contains("\"domain_resolver\":\"dns-direct\""))
+        assertTrue(json.contains("\"domain_resolver\":\"dns-bootstrap\""))
         assertTrue(json.contains("/data/rulesets/geosite-cn.srs"))
         assertTrue(json.contains("\"type\":\"local\""))
     }
