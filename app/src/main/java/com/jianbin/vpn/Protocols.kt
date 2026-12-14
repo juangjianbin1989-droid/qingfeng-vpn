@@ -840,6 +840,7 @@ private fun ProxyNode.toLinkNormalized(): String {
  */
 object SingBoxConfig {
     const val MIXED_PORT = 18080
+    const val TUN_MTU = 9000
     fun build(
         n: ProxyNode, mode: ProxyMode, custom: List<ProxyRule>,
         dnsOpt: DnsOptions = DnsOptions(),
@@ -890,7 +891,9 @@ object SingBoxConfig {
                     }
                     .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-direct")
             }
-            else -> JSONObject().put("type", "udp").put("tag", "dns-remote")
+            // 远程 DNS 走 TCP：不依赖节点 UDP 中继（VLESS 等节点 UDP 不通时
+            // UDP DNS 全灭表现为连上却上不了网，SOCKS TCP 探测却能通过）
+            else -> JSONObject().put("type", "tcp").put("tag", "dns-remote")
                 .put("server", plainFirst ?: "1.1.1.1")
                 .apply { if (dnsDetour != null) put("detour", dnsDetour) }
         }
@@ -949,8 +952,12 @@ object SingBoxConfig {
             .put("inbounds", JSONArray()
                 .put(JSONObject().put("type", "tun").put("tag", "tun-in")
                     .put("address", JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
-                    .put("mtu", 1500)
-                    .put("auto_route", true).put("strict_route", false).put("stack", "mixed"))
+                    .put("mtu", TUN_MTU)
+                    // 对照官方 SFA/文档：Android 默认 mtu 9000；strict_route
+                    // 必须开，DNS 劫持在 Android 上靠它才生效（关时系统 DNS
+                    // 绕过 TUN、解析失败表现为连上上不了网）；dns_mode 显式 hijack
+                    .put("dns_mode", "hijack")
+                    .put("auto_route", true).put("strict_route", true).put("stack", "mixed"))
                 // 本地 SOCKS 入口：App 本身被排除在 TUN 外，出站探测/下载测速
                 // 必须经它才真正走代理，否则测的是直连（假测速）
                 .put(JSONObject().put("type", "mixed").put("tag", "mixed-in")

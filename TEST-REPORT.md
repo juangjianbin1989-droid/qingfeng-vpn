@@ -198,3 +198,16 @@
 其他逐行修复：Clash 通用嵌套段不污染顶层、flow 引号内逗号、-type 首字段节点、proxy-groups flow 式、SS 明文 userinfo、备份链接保留 plugin/encryption/pin/Reality 字段（VMess Reality 往返）、规则 decide IPv6、WG ExcludedApplications 合并+包名校验、通知/磁贴/小组件 SINGLE_TOP、核心心跳存活判断（isAlive 35s）。
 实证：单测 63/63 PASS（新增 V29FixTest 16项+V29Test 心跳4项）；配置矩阵 22050 组（7协议×7传输×6security×5fp×3模式×5DNS）built 10890/校验拒绝 11160/不变量失败 0；APK v2.9(29) 35MB 签名 v1/v2/v3、zipalign、resources.arsc stored、无 libgojni、42条目无重复，sha256 2c133026e7c4360766cd954c6bf480a63e3cdcca1b04680742533526bf7fc6f8。
 未验证：真机真实节点连接（等用户装 v2.9 实测）、故障转移/断开对账真机时序、WG 握手新鲜度真机表现。失败时导出日志。
+
+## v3.0 TUN流量/DNS修复（2026-12-14）
+真机 v2.9：核心启动、TUN建立、SOCKS出站探测通过、显示已连接，但上不了网。
+对照官方文档/SFA：strict_route=false 时 Android DNS 劫持不生效（文档明示
+strict_route 使 DNS hijacking 在 Android 上工作）；mtu 1500 非 Android 默认 9000；
+未显式 dns_mode；远程 DNS 走 UDP detour 依赖节点 UDP 中继。
+修复：strict_route=true、dns_mode=hijack、mtu=9000、stack=mixed（官方默认）、
+远程 DNS 改 TCP detour proxy、openTun DNS 为空时兜底 172.19.0.2 并落日志
+（mode/servers/mtu）。sniff+hijack-dns 路由规则原已正确，保留。
+实证：单测 65/65 PASS（新增 V30Test 2项）、detekt OK、密钥扫描干净；
+APK v3.0(30) 35MB 签名v1/v2/v3、zipalign、resources.arsc stored、无libgojni，
+sha256 d32a6405bd172050b3f7e4eb3d0ec4d2f4c1c43e97ea151e24634d777d2ed9b6。
+未验证：真机装 v3.0 后实际浏览；仍不行看日志 openTun DNS 行。

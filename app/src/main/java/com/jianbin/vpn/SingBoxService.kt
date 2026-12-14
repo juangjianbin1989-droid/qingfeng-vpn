@@ -130,10 +130,18 @@ class SingBoxService : VpnService() {
             }
             // DNS：尊重核心 dnsMode；不兜底 1.1.1.1（会绕过 sing-box DNS 模块泄漏）
             val dnsMode = runCatching { options?.dnsMode?.value }.getOrNull()
+            val dnsList = mutableListOf<String>()
             if (dnsMode != Libbox.DNSModeDisabled) {
                 val dns = options?.dnsServerAddress
-                while (dns != null && dns.hasNext()) builder.addDnsServer(dns.next())
+                while (dns != null && dns.hasNext()) dnsList.add(dns.next())
+                dnsList.forEach { builder.addDnsServer(it) }
             }
+            // 兜底：核心没给 DNS 地址时系统 DNS 会绕过 TUN 解析失败，
+            // 显式指向 TUN 网关劫持地址（address+1，与配置 172.19.0.1/30 对应）
+            if (dnsList.isEmpty() && dnsMode != Libbox.DNSModeDisabled) {
+                builder.addDnsServer("172.19.0.2"); dnsList.add("172.19.0.2(兜底)")
+            }
+            CoreLog.add("openTun DNS mode=$dnsMode servers=$dnsList mtu=${options?.mtu}")
             // 分应用：options 的 include/exclude 与 App 内排除列表合并；
             // include 非空走 allowed 分支（与 disallowed 不能共存）
             val includePkgs = mutableListOf<String>()

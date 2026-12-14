@@ -1594,7 +1594,7 @@ class MainActivity : Activity() {
                     }
                     vpnNet.openConnection(url) as HttpURLConnection
                 }
-                conn.connectTimeout = 8000; conn.readTimeout = 30000; conn.setRequestProperty("User-Agent", "QingFengVPN/2.9")
+                conn.connectTimeout = 8000; conn.readTimeout = 30000; conn.setRequestProperty("User-Agent", "QingFengVPN/3.0")
                 if (conn.responseCode !in 200..299) { conn.disconnect(); return@runCatching 0.0 }
                 val start = System.currentTimeMillis(); var total = 0L
                 conn.inputStream.use { ins ->
@@ -1905,7 +1905,7 @@ class MainActivity : Activity() {
                 if (url.startsWith("http://")) LogStore.add("警告：订阅链接是明文HTTP，可能被中间人替换节点")
                 val conn = URL(url).openConnection() as HttpURLConnection
                 conn.connectTimeout = 10000; conn.readTimeout = 20000
-                conn.setRequestProperty("User-Agent", "QingFengVPN/2.9")
+                conn.setRequestProperty("User-Agent", "QingFengVPN/3.0")
                 if (conn.responseCode !in 200..299) { conn.disconnect(); throw Exception("订阅服务器返回 ${conn.responseCode}") }
                 val body = conn.inputStream.use { ins ->
                     val out = java.io.ByteArrayOutputStream()
@@ -2006,7 +2006,7 @@ class MainActivity : Activity() {
                 .setMessage("清风 VPN 不内置任何节点、不卖节点、不收集、不上传你的数据；配置只保存在本机。\n\n请使用你自己合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。")
                 .setPositiveButton("知道了", null).show()
         })
-        content.addView(tv("清风 VPN v2.9 · sing-box + WireGuard 双核心 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
+        content.addView(tv("清风 VPN v3.0 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
     }
     private fun dnsLabel() = when (prefs.getString("dns", "system")) {
         "cloudflare" -> "Cloudflare 1.1.1.1（防泄漏推荐）"
