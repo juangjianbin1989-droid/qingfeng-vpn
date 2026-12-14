@@ -86,8 +86,9 @@ class V26Test {
     }
 
     @Test fun unsupportedTransportAndQuic() {
-        val x = ProtocolParser.parseLink("vless://u@a.example.com:443?security=tls&type=xhttp&path=/xh#X")!!
-        assertNotNull(x.unsupportedReason())
+        // v3.4: 核心 lx 带 with_xhttp，xhttp 已支持（uuid 需合法）
+        val x = ProtocolParser.parseLink("vless://11111111-2222-3333-4444-555555555555@a.example.com:443?security=tls&type=xhttp&path=/xh#X")!!
+        assertNull(x.unsupportedReason())
         val q = ProtocolParser.parseLink("vless://123e4567-e89b-12d3-a456-426614174000@a.example.com:443?security=tls&type=quic#Q")!!
         assertNull(q.unsupportedReason())
         assertTrue(SingBoxConfig.build(q, ProxyMode.GLOBAL, emptyList()).contains("\"type\":\"quic\""))

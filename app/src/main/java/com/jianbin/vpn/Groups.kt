@@ -19,7 +19,16 @@ data class PolicyGroup(
         when {
             memberNames.isEmpty() && builtin -> nodes
             memberNames.isEmpty() -> emptyList()
-            else -> memberNames.mapNotNull { n -> nodes.firstOrNull { it.name == n } }
+            // 成员可写 name 或 name@endpoint（同名节点靠 endpoint 区分）；
+            // 纯 name 时同名全部纳入，不只取第一个丢其余
+            else -> memberNames.flatMap { m ->
+                // 节点名本身可含 @：精确名优先，无精确名才按 name@endpoint 拆
+                val exact = nodes.filter { it.name == m }
+                val at = m.lastIndexOf('@')
+                if (exact.isNotEmpty() || at <= 0) exact else nodes.filter {
+                    it.name == m.substring(0, at) && it.endpoint == m.substring(at + 1)
+                }
+            }.distinctBy { it.id }
         }
 
     /** 解析当前应使用的节点。selectedId=手动选中；rrCounter=负载均衡轮换计数；tried=已失败节点id */
@@ -29,7 +38,8 @@ data class PolicyGroup(
         return when (type) {
             GroupType.SELECT -> pool.firstOrNull { it.id == selectedId } ?: pool.first()
             GroupType.URL_TEST -> SpeedMath.fastest(pool) ?: pool.firstOrNull { it.id == selectedId } ?: pool.first()
-            GroupType.FALLBACK -> pool.firstOrNull { it.latencyMs >= 0 } ?: pool.first()
+            // FALLBACK：有新鲜延迟数据时用最快的可达节点，无数据按顺序第一个
+            GroupType.FALLBACK -> SpeedMath.fastest(pool) ?: pool.first()
             GroupType.LOAD_BALANCE -> pool[((rrCounter % pool.size) + pool.size) % pool.size]
         }
     }

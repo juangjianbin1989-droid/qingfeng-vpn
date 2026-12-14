@@ -24,9 +24,9 @@ class V31Test {
         val user = mixed.getJSONArray("users").getJSONObject(0)
         assertEquals("qfabc", user.getString("username"))
         assertEquals("secret123", user.getString("password"))
-        // 无凭据时不生成 users（旧调用兼容）
+        // v3.4: 无凭据时不生成 mixed 入口（绝不匿名开放）
         val bare = JSONObject(SingBoxConfig.build(node(), ProxyMode.GLOBAL, emptyList()))
-        assertFalse(bare.getJSONArray("inbounds").getJSONObject(1).has("users"))
+        assertEquals(1, bare.getJSONArray("inbounds").length())
     }
 
     @Test fun multiPlainDnsAllEffective() {

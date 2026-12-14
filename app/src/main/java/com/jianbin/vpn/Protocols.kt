@@ -2,10 +2,12 @@ package com.jianbin.vpn
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLDecoder
 import java.util.Base64
 
 /** 机场节点解析 + sing-box 配置生成 */
+private const val MAX_HOP_INTERVAL_SEC = 86400
+private const val MAX_BANDWIDTH_MBPS = 100000
+
 data class ProxyNode(
     val protocol: String, val name: String, val server: String, val port: Int,
     val uuid: String = "", val password: String = "", val method: String = "",
@@ -18,21 +20,32 @@ data class ProxyNode(
     val upMbps: Int = 0, val downMbps: Int = 0, val serverPorts: String = "",
     val zeroRtt: Boolean = false, val plugin: String = "",
     val encryption: String = "", val pinSha256: String = "",
-    val extraUnsupported: String = ""
+    val extraUnsupported: String = "",
+    val hopIntervalSec: Int = 0, val packetEncoding: String = "",
+    val disableSni: Boolean = false, val xhttpMode: String = "",
+    val wsEarlyData: Int = 0, val wsEarlyDataHeader: String = "",
+    val domainStrategy: String = ""
 ) {
     /** 大小写/空白归一：security=TLS、fp=Chrome、network=WS 等不能因大小写被当明文/未知降级 */
     fun normalized(): ProxyNode = copy(
         protocol = protocol.trim().lowercase(), name = name.trim(),
         server = server.trim().trim('[', ']'),
-        method = method.trim().lowercase(), network = network.trim().lowercase(),
+        method = method.trim().lowercase(),
+        network = network.trim().lowercase().let { if (it == "splithttp") "xhttp" else it },
         security = security.trim().lowercase(), sni = sni.trim().lowercase(),
-        host = host.trim().lowercase(), path = path.trim(), flow = flow.trim().lowercase(),
+        host = host.trim().lowercase(), flow = flow.trim().lowercase(),
         publicKey = publicKey.trim(), shortId = shortId.trim().lowercase(),
         fingerprint = fingerprint.trim().lowercase(), obfs = obfs.trim().lowercase(),
         alpn = alpn.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.joinToString(","),
         congestion = congestion.trim().lowercase(), udpRelayMode = udpRelayMode.trim().lowercase(),
         serverPorts = serverPorts.trim(), plugin = plugin.trim(),
-        encryption = encryption.trim().lowercase(), pinSha256 = pinSha256.trim())
+        encryption = encryption.trim().lowercase(), pinSha256 = pinSha256.trim(),
+        packetEncoding = packetEncoding.trim().lowercase(),
+        xhttpMode = xhttpMode.trim().lowercase(),
+        wsEarlyDataHeader = wsEarlyDataHeader.trim(),
+        domainStrategy = domainStrategy.trim().lowercase(),
+        path = path.trim().let {
+            if (network.trim().lowercase() == "grpc") it.removePrefix("/") else it })
 
     /** 连接前校验：不支持/脏数据必须明确报错，不能静默降级假装能连 */
     fun unsupportedReason(): String? {
@@ -72,8 +85,7 @@ data class ProxyNode(
             return "${n.protocol} 必须走 TLS，这个节点配置不完整"
         if (n.protocol in listOf("vless", "vmess", "trojan")) {
             when (n.network) {
-                "tcp", "ws", "grpc", "http", "h2", "httpupgrade", "quic", "" -> {}
-                "xhttp", "splithttp" -> return "xhttp 传输层暂不支持，这个节点连不上（换 ws/grpc 节点）"
+                "tcp", "ws", "grpc", "http", "h2", "httpupgrade", "quic", "xhttp", "" -> {}
                 "kcp", "mkcp" -> return "kcp 传输层暂不支持，这个节点连不上"
                 else -> return "未知传输层 ${n.network}，暂不支持"
             }
@@ -84,7 +96,7 @@ data class ProxyNode(
             if (n.flow.isNotEmpty() && (n.network !in listOf("tcp", "") ||
                     n.security !in listOf("tls", "reality")))
                 return "flow（${n.flow}）只能用于 TCP+TLS/Reality 节点"
-            if (n.network in listOf("ws", "http", "h2", "httpupgrade") &&
+            if (n.network in listOf("ws", "http", "h2", "httpupgrade", "xhttp") &&
                 n.path.isNotEmpty() && !n.path.startsWith("/"))
                 return "传输层 path 必须以 / 开头：${n.path}"
             if (n.path.any { it.isWhitespace() || it.code < 0x20 }) return "传输层 path 含空白/控制字符"
@@ -105,6 +117,22 @@ data class ProxyNode(
             if (n.insecure) return "Reality 节点不能同时跳过证书校验（insecure），配置矛盾"
         }
         if (n.flow.isNotEmpty() && n.flow != "xtls-rprx-vision") return "flow（${n.flow}）不支持"
+        if (n.flow.isNotEmpty() && n.protocol != "vless")
+            return "flow 只能用于 VLESS 节点，这个节点配置矛盾"
+        if (n.packetEncoding.isNotEmpty() && n.packetEncoding != "none") {
+            if (n.protocol != "vless") return "packet-encoding 只能用于 VLESS 节点"
+            if (n.packetEncoding !in listOf("xudp", "packetaddr"))
+                return "packet-encoding（${n.packetEncoding}）不支持"
+        }
+        if (n.xhttpMode.isNotEmpty() &&
+            n.xhttpMode !in listOf("auto", "packet-up", "stream-up", "stream-one"))
+            return "xhttp mode（${n.xhttpMode}）不支持"
+        if (n.hopIntervalSec < 0 || n.hopIntervalSec > MAX_HOP_INTERVAL_SEC)
+            return "Hysteria2 hop-interval 无效"
+        if (n.wsEarlyData < 0) return "WS early data 无效"
+        if (n.domainStrategy.isNotEmpty() && n.domainStrategy !in
+            listOf("prefer_ipv4", "prefer_ipv6", "ipv4_only", "ipv6_only"))
+            return "节点 ip-version/domain_strategy（${n.domainStrategy}）不支持"
         if (n.fingerprint.isNotEmpty() && n.fingerprint !in listOf(
                 "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android",
                 "random", "randomized", "unsafe", "none"))
@@ -119,7 +147,7 @@ data class ProxyNode(
         if (n.alpn.isNotEmpty() && n.alpn.split(",").any {
                 !it.matches(Regex("^[a-z0-9][a-z0-9._/-]*[a-z0-9]$|^[a-z0-9]$")) })
             return "节点 ALPN 格式无效：${n.alpn}"
-        if (n.alterId < 0) return "VMess alterId 不能为负数"
+        if (n.alterId < 0 || n.alterId > 65535) return "VMess alterId 无效"
         if (n.protocol == "shadowsocks" && n.method.startsWith("2022-")) {
             val ok = runCatching {
                 Base64.getDecoder().decode(n.password).size in listOf(16, 32)
@@ -139,7 +167,9 @@ data class ProxyNode(
                 return "Hysteria2 obfs ${n.obfs} 不支持"
             if (n.obfs == "salamander" && n.obfsPassword.isEmpty())
                 return "Hysteria2 salamander obfs 缺少 obfs-password"
-            if (n.upMbps < 0 || n.downMbps < 0) return "Hysteria2 带宽不能为负数"
+            if (n.upMbps !in 0..MAX_BANDWIDTH_MBPS ||
+                n.downMbps !in 0..MAX_BANDWIDTH_MBPS)
+                return "Hysteria2 带宽无效"
             if (n.serverPorts.isNotBlank()) {
                 val bad = n.serverPorts.split(",").any { part ->
                     val seg = part.trim().split("-")
@@ -237,8 +267,11 @@ object DnsValidate {
         if (!v.startsWith("https://")) return "DoH 要以 https:// 开头"
         if (v.any { it.isWhitespace() || it.code < 0x20 }) return "DoH 地址含空白/控制字符"
         val uri = runCatching { java.net.URI(v) }.getOrNull() ?: return "DoH 地址格式不对"
-        val host = uri.host ?: return "DoH 地址缺少主机名，如 https://cloudflare-dns.com/dns-query"
+        val host = (uri.host ?: return "DoH 地址缺少主机名，如 https://cloudflare-dns.com/dns-query")
+            .trim('[', ']')
         if (uri.userInfo != null) return "DoH 地址不能带用户名密码"
+        if (uri.fragment != null) return "DoH 地址不能带 # 片段"
+        if (uri.query != null) return "DoH 地址不能带 ? 查询参数"
         if (uri.port != -1 && uri.port !in 1..65535) return "DoH 端口无效"
         if (!isHostname(host) && !isIpLiteral(host)) return "DoH 主机名格式无效：$host"
         return null
@@ -250,8 +283,8 @@ object DnsValidate {
         if (v.contains("/") || v.any { it.isWhitespace() || it.code < 0x20 })
             return "DoT 填域名，如 one.one.one.one（可带端口 :853）"
         val hp = ConfigParser.endpointHostPort(v)
-        val host = hp?.first ?: v
-        if (v.contains(":") && hp == null && !isIpv6(v)) return "DoT 端口无效，如 one.one.one.one:853"
+        val host = hp?.first ?: v.trim('[', ']')
+        if (v.contains(":") && hp == null && !isIpv6(host)) return "DoT 端口无效，如 one.one.one.one:853"
         if (!isHostname(host) && !isIpLiteral(host)) return "DoT 主机名格式无效：$host"
         return null
     }
@@ -262,7 +295,10 @@ object DnsValidate {
     }
     /** pinSHA256 归一为 base64；64 位十六进制自动转换；无效返回 null */
     fun normalizePinSha256(s: String): String? {
-        val v = s.trim()
+        var v = s.trim()
+        // 冒号分隔十六进制指纹（AA:BB:…共32字节）归一为连续 hex
+        if (v.matches(Regex("^([0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}$")))
+            v = v.replace(":", "")
         if (v.matches(Regex("^[0-9a-fA-F]{64}$"))) {
             val bytes = ByteArray(32) { v.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
             return Base64.getEncoder().encodeToString(bytes)
@@ -277,7 +313,43 @@ object DnsValidate {
 }
 
 object ProtocolParser {
-    private fun dec(s: String) = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+    /** URI 百分号解码：字面 + 保持原样（URLDecoder 是表单解码，会把密码/path 里的 + 变空格） */
+    @Suppress("MagicNumber")
+    private fun dec(s: String): String {
+        if (!s.contains('%')) return s
+        val out = java.io.ByteArrayOutputStream()
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            val hex = if (c == '%' && i + 2 < s.length)
+                s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            if (hex != null) { out.write(hex); i += 3 } else {
+                out.write(c.toString().toByteArray(Charsets.UTF_8)); i++
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
+    /** WS path 的 ?ed=NNN 早期数据拆出（sing-box max_early_data），其余 query 保留 */
+    private fun splitWsEd(path: String): Pair<String, Int> {
+        val q = path.substringAfter("?", "")
+        if (q.isEmpty()) return path to 0
+        var ed = 0
+        val rest = q.split("&").filter { part ->
+            val kv = part.split("=", limit = 2)
+            if (kv[0].lowercase() == "ed") {
+                ed = kv.getOrNull(1)?.toIntOrNull() ?: 0; false
+            } else true
+        }
+        val base = path.substringBefore("?")
+        return (if (rest.isEmpty()) base else base + "?" + rest.joinToString("&")) to ed
+    }
+    private fun ipVersionStrategy(v: String?): String = when (v?.trim()?.lowercase()) {
+        "ipv4", "ipv4-only", "ipv4_only" -> "ipv4_only"
+        "ipv6", "ipv6-only", "ipv6_only" -> "ipv6_only"
+        "dual", "ipv4-prefer", "prefer_ipv4" -> "prefer_ipv4"
+        "ipv6-prefer", "prefer_ipv6" -> "prefer_ipv6"
+        else -> v?.trim()?.lowercase() ?: ""
+    }
     private fun b64(s: String): String? = runCatching {
         var t = s.trim().replace("-", "+").replace("_", "/")
         while (t.length % 4 != 0) t += "="
@@ -302,7 +374,12 @@ object ProtocolParser {
             lower.startsWith("anytls://") -> parseAnyTls(s)
             else -> null
         }
-        return node?.normalized()
+        val n = node?.normalized() ?: return null
+        // 备份导出保留的 unsupported 标记（query 参数）恢复，不让不支持节点变可连
+        val marker = queryMap(s.substringBefore("#").substringAfter("?", ""))["qingfeng-unsupported"]
+            ?.takeIf { it.isNotBlank() }
+        return if (marker != null && n.extraUnsupported.isBlank())
+            n.copy(extraUnsupported = marker) else n
     }
 
     private fun parseVlessTrojan(s: String, proto: String): ProxyNode? {
@@ -310,20 +387,24 @@ object ProtocolParser {
         val body = s.substringAfter("://")
         val name = dec(body.substringAfter("#", "")).ifEmpty { proto }
         val main = body.substringBefore("#")
-        val cred = dec(main.substringBefore("@"))
-        val hostPortQuery = main.substringAfter("@", "")
+        // 凭据可含未编码 @：以最后一个 @ 为 userinfo/host 分隔（host 不含 @）
+        val at = main.lastIndexOf('@')
+        if (at <= 0) return null
+        val cred = dec(main.substring(0, at))
+        val hostPortQuery = main.substring(at + 1)
         if (cred.isEmpty() || hostPortQuery.isEmpty()) return null
         val query = hostPortQuery.substringAfter("?", "")
         val hostPort = hostPortQuery.substringBefore("?")
         val hp = ConfigParser.endpointHostPort(hostPort.trimEnd('/')) ?: return null
         val q = queryMap(query)
+        val (wsPath, wsEd) = splitWsEd(q["path"] ?: q["servicename"] ?: "")
         return ProxyNode(
             protocol = proto, name = name, server = hp.first, port = hp.second,
             uuid = if (proto == "vless") cred else "", password = if (proto == "trojan") cred else "",
             network = q["type"] ?: "tcp",
             security = q["security"]?.lowercase() ?: if (proto == "trojan") "tls" else "",
             sni = q["sni"] ?: q["host"] ?: "", host = q["host"] ?: "",
-            path = q["path"] ?: q["servicename"] ?: "",
+            path = wsPath,
             flow = q["flow"] ?: "", publicKey = q["pbk"] ?: "", shortId = q["sid"] ?: "",
             fingerprint = q["fp"]?.lowercase() ?: "chrome", raw = s,
             alpn = q["alpn"] ?: "",
@@ -333,23 +414,56 @@ object ProtocolParser {
             extraUnsupported = when {
                 !q["ech"].isNullOrBlank() -> "节点 ECH 配置暂不支持，这个节点连不上"
                 !q["pqv"].isNullOrBlank() -> "节点 Reality 后量子校验（pqv）暂不支持，这个节点连不上"
+                !q["extra"].isNullOrBlank() ->
+                    "节点 xhttp extra 高级参数暂不支持，这个节点连不上"
+                boolVal(q["udp-over-tcp"]) -> "节点 udp-over-tcp 暂不支持，这个节点连不上"
                 else -> ""
-            }
+            },
+            packetEncoding = q["packet-encoding"] ?: q["packetencoding"] ?: "",
+            disableSni = boolVal(q["disable-sni"]) || boolVal(q["disablesni"]),
+            xhttpMode = q["mode"] ?: "",
+            wsEarlyData = wsEd,
+            domainStrategy = ipVersionStrategy(q["ip-version"] ?: q["ipversion"])
         )
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun parseVmess(s: String): ProxyNode? {
         val json = b64(s.substringAfter("://")) ?: return null
         return runCatching {
             val o = JSONObject(json)
             val tlsField = o.optString("tls").trim().lowercase()
             val secField = o.optString("security").trim().lowercase()
+            // 未知 security/tls 不静默降明文：auto 是加密方式写法可忽略，
+            // 其余未知值标记不支持（连接前明确报错）
+            val unknownSec = when {
+                secField.isNotEmpty() && secField !in
+                    listOf("tls", "reality", "none", "auto") -> secField
+                tlsField.isNotEmpty() && tlsField !in
+                    listOf("tls", "reality", "none", "false") -> tlsField
+                else -> ""
+            }
+            val aidRaw = o.optString("aid", "0").trim()
+            val aid = aidRaw.toIntOrNull()
+                ?: throw IllegalArgumentException("VMess aid 非数字：$aidRaw")
+            val netField = o.optString("net").trim().lowercase()
+            val typeField = o.optString("type").trim().lowercase()
+            val transports = listOf("tcp", "ws", "grpc", "http", "h2",
+                "httpupgrade", "quic", "xhttp", "splithttp", "kcp", "mkcp")
+            val network = when {
+                netField.isNotEmpty() -> netField
+                typeField in transports -> typeField
+                else -> "tcp"
+            }
+            val unknownType = typeField.isNotEmpty() && typeField != "none" &&
+                typeField !in transports
+            val (vmPath, vmEd) = splitWsEd(o.optString("path"))
             ProxyNode(
                 protocol = "vmess", name = o.optString("ps", "vmess").ifEmpty { "vmess" },
                 server = o.getString("add"), port = o.optString("port").trim().toInt(),
-                uuid = o.getString("id"), alterId = o.optString("aid", "0").trim().toIntOrNull() ?: 0,
+                uuid = o.getString("id"), alterId = aid,
                 method = o.optString("scy", "auto").lowercase(),
-                network = o.optString("net", "tcp").lowercase(),
+                network = network,
                 security = when {
                     secField in listOf("tls", "reality", "none") -> secField
                     tlsField == "tls" -> "tls"
@@ -357,69 +471,116 @@ object ProtocolParser {
                     else -> ""
                 },
                 sni = o.optString("sni", o.optString("host")), host = o.optString("host"),
-                path = o.optString("path"), raw = s, alpn = o.optString("alpn"),
+                path = vmPath, raw = s, alpn = o.optString("alpn"),
                 insecure = boolVal(o.optString("allowInsecure")) || boolVal(o.optString("insecure")),
                 publicKey = o.optString("pbk"), shortId = o.optString("sid"),
                 fingerprint = o.optString("fp", "chrome").lowercase(),
                 encryption = o.optString("encryption"),
-                pinSha256 = o.optString("pinSHA256")
+                pinSha256 = o.optString("pinSHA256"),
+                extraUnsupported = when {
+                    unknownSec.isNotEmpty() ->
+                        "VMess security/tls（$unknownSec）不支持，拒绝明文降级连接"
+                    unknownType -> "VMess type（$typeField）不支持，这个节点连不上"
+                    o.optString("qingfengUnsupported").isNotBlank() ->
+                        o.optString("qingfengUnsupported")
+                    else -> ""
+                },
+                packetEncoding = o.optString("packetEncoding"),
+                disableSni = boolVal(o.optString("disableSni")),
+                xhttpMode = o.optString("mode"),
+                wsEarlyData = vmEd,
+                domainStrategy = ipVersionStrategy(o.optString("ipVersion"))
             )
         }.getOrNull()
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     private fun parseSs(s: String): ProxyNode? {
         val body = s.substringAfter("://")
         val name = dec(body.substringAfter("#", "")).ifEmpty { "ss" }
         val main = body.substringBefore("#").substringBefore("?")
-        val plugin = queryMap(body.substringBefore("#").substringAfter("?", ""))["plugin"] ?: ""
+        val ssQuery = queryMap(body.substringBefore("#").substringAfter("?", ""))
+        val plugin = ssQuery["plugin"] ?: ""
+        val ssExtra = if (boolVal(ssQuery["udp-over-tcp"]) ||
+            boolVal(ssQuery["udp_over_tcp"]))
+            "节点 udp-over-tcp 暂不支持，这个节点连不上" else ""
         // SIP002: base64(method:password)@host:port ; legacy: base64(method:password@host:port)
         if (main.contains("@")) {
-            val rawUser = main.substringBefore("@")
+            val rawUser = main.substring(0, main.lastIndexOf('@'))
             // 明文 method:password（含冒号）不能拿去 base64 解码成乱码
             val userInfo = if (rawUser.contains(":") || rawUser.contains("%3A", ignoreCase = true))
                 dec(rawUser) else b64(rawUser) ?: dec(rawUser)
-            val hp = ConfigParser.endpointHostPort(main.substringAfter("@").trimEnd('/')) ?: return null
+            val hp = ConfigParser.endpointHostPort(
+                main.substring(main.lastIndexOf('@') + 1).trimEnd('/')) ?: return null
             val method = userInfo.substringBefore(":"); val password = userInfo.substringAfter(":", "")
             if (method.isEmpty() || password.isEmpty()) return null
-            return ProxyNode("shadowsocks", name, hp.first, hp.second, password = password, method = method, raw = s, plugin = plugin)
+            return ProxyNode("shadowsocks", name, hp.first, hp.second,
+                password = password, method = method, raw = s, plugin = plugin,
+                extraUnsupported = ssExtra)
         }
         val decoded = b64(main) ?: return null
         if (!decoded.contains("@")) return null
-        val cred = decoded.substringBefore("@"); val hp = ConfigParser.endpointHostPort(decoded.substringAfter("@")) ?: return null
+        val cred = decoded.substring(0, decoded.lastIndexOf('@'))
+        val hp = ConfigParser.endpointHostPort(
+            decoded.substring(decoded.lastIndexOf('@') + 1)) ?: return null
         val method = cred.substringBefore(":"); val password = cred.substringAfter(":", "")
         if (method.isEmpty() || password.isEmpty()) return null
         return ProxyNode("shadowsocks", name, hp.first, hp.second,
-            password = password, method = method, raw = s, plugin = plugin)
+            password = password, method = method, raw = s, plugin = plugin, extraUnsupported = ssExtra)
     }
 
     /** 查询参数键大小写归一（Security/FP/ServiceName 等），值保持原样解码 */
-    private fun queryMap(q: String): Map<String, String> = q.split("&").mapNotNull {
-        val kv = it.split("=", limit = 2)
-        if (kv.size == 2) kv[0].trim().lowercase() to dec(kv[1]) else null
-    }.toMap()
+    private fun queryMap(q: String): Map<String, String> {
+        // 键百分号解码+小写；重复键首个生效（不被后值覆盖改语义）；
+        // 无 = 的键保留为空值（ech 等开关型参数不能静默丢）；_ 别名补 - 形式
+        val out = linkedMapOf<String, String>()
+        for (part in q.split("&")) {
+            if (part.isEmpty()) continue
+            val kv = part.split("=", limit = 2)
+            val key = dec(kv[0]).trim().lowercase()
+            if (key.isEmpty()) continue
+            val value = if (kv.size == 2) dec(kv[1]) else ""
+            if (key !in out) out[key] = value
+            val alias = key.replace('_', '-')
+            if (alias !in out) out[alias] = value
+        }
+        return out
+    }
 
     private fun parseHysteria2(s: String): ProxyNode? {
         val body = s.substringAfter("://")
         val name = dec(body.substringAfter("#", "")).ifEmpty { "hysteria2" }
         val main = body.substringBefore("#")
-        val cred = dec(main.substringBefore("@"))
-        val hpq = main.substringAfter("@", "")
+        val at = main.lastIndexOf('@')
+        if (at <= 0) return null
+        val cred = dec(main.substring(0, at))
+        val hpq = main.substring(at + 1)
         if (hpq.isEmpty()) return null
-        val hp = ConfigParser.endpointHostPort(hpq.substringBefore("?").trimEnd('/')) ?: return null
+        // host:443,20000-30000 式端口跳跃写法：逗号后段并入 serverPorts
+        val hostPart = hpq.substringBefore("?").trimEnd('/')
+        val commaPorts = hostPart.substringAfter(",", "")
+        val hp = ConfigParser.endpointHostPort(hostPart.substringBefore(",")) ?: return null
         val q = queryMap(hpq.substringAfter("?", ""))
         return ProxyNode("hysteria2", name, hp.first, hp.second, password = cred,
             sni = q["sni"] ?: "", obfs = q["obfs"] ?: "", obfsPassword = q["obfs-password"] ?: "",
             alpn = q["alpn"] ?: "h3", insecure = boolVal(q["insecure"]) || boolVal(q["allowinsecure"]), raw = s,
             upMbps = leadingInt(q["up"]), downMbps = leadingInt(q["down"]),
-            serverPorts = q["ports"] ?: "", pinSha256 = q["pinsha256"] ?: "",
-            fingerprint = q["fp"]?.lowercase() ?: "chrome")
+            serverPorts = q["ports"] ?: q["mport"] ?: commaPorts,
+            pinSha256 = q["pinsha256"] ?: "",
+            fingerprint = q["fp"]?.lowercase() ?: "chrome",
+            hopIntervalSec = leadingInt(q["hop-interval"] ?: q["hop_interval"]),
+            disableSni = boolVal(q["disable-sni"]),
+            domainStrategy = ipVersionStrategy(q["ip-version"]))
     }
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     private fun parseTuic(s: String): ProxyNode? {
         val body = s.substringAfter("://")
         val name = dec(body.substringAfter("#", "")).ifEmpty { "tuic" }
         val main = body.substringBefore("#")
-        val cred = main.substringBefore("@")
-        val hpq = main.substringAfter("@", "")
+        val at = main.lastIndexOf('@')
+        if (at <= 0) return null
+        val cred = main.substring(0, at)
+        val hpq = main.substring(at + 1)
         if (hpq.isEmpty()) return null
         val hp = ConfigParser.endpointHostPort(hpq.substringBefore("?").trimEnd('/')) ?: return null
         val q = queryMap(hpq.substringAfter("?", ""))
@@ -431,22 +592,30 @@ object ProtocolParser {
             insecure = boolVal(q["allow_insecure"]) || boolVal(q["insecure"]), raw = s,
             zeroRtt = boolVal(q["reduce_rtt"]) || boolVal(q["reduce-rtt"]),
             pinSha256 = q["pinsha256"] ?: "",
-            fingerprint = q["fp"]?.lowercase() ?: "chrome")
+            fingerprint = q["fp"]?.lowercase() ?: "chrome",
+            disableSni = boolVal(q["disable-sni"]) || boolVal(q["disable_sni"]),
+            domainStrategy = ipVersionStrategy(q["ip-version"]))
     }
 
     private fun parseAnyTls(s: String): ProxyNode? {
         val body = s.substringAfter("://")
         val name = dec(body.substringAfter("#", "")).ifEmpty { "anytls" }
         val main = body.substringBefore("#")
-        val cred = dec(main.substringBefore("@"))
-        val hpq = main.substringAfter("@", "")
+        val at = main.lastIndexOf('@')
+        if (at <= 0) return null
+        val cred = dec(main.substring(0, at))
+        val hpq = main.substring(at + 1)
         if (cred.isEmpty() || hpq.isEmpty()) return null
         val hp = ConfigParser.endpointHostPort(hpq.substringBefore("?").trimEnd('/')) ?: return null
         val q = queryMap(hpq.substringAfter("?", ""))
         return ProxyNode("anytls", name, hp.first, hp.second, password = cred,
             sni = q["sni"] ?: "", fingerprint = q["fp"]?.lowercase() ?: "chrome", alpn = q["alpn"] ?: "",
             insecure = boolVal(q["insecure"]) || boolVal(q["allowinsecure"]), raw = s,
-            pinSha256 = q["pinsha256"] ?: "")
+            pinSha256 = q["pinsha256"] ?: "",
+            extraUnsupported = if (!q["padding-scheme"].isNullOrBlank())
+                "AnyTLS padding-scheme 暂不支持，这个节点连不上" else "",
+            disableSni = boolVal(q["disable-sni"]),
+            domainStrategy = ipVersionStrategy(q["ip-version"]))
     }
 
     private fun yamlBool(v: String?): Boolean =
@@ -484,8 +653,19 @@ object ProtocolParser {
                     "节点 ECH 配置暂不支持，这个节点连不上"
                 yamlBool(m["udp-over-tcp"]) ->
                     "节点 udp-over-tcp 暂不支持，这个节点连不上"
+                !m["padding-scheme"].isNullOrBlank() ->
+                    "AnyTLS padding-scheme 暂不支持，这个节点连不上"
+                yamlBoolOrNull(m["udp"]) == false ->
+                    "节点 udp:false（禁用UDP）暂不支持，这个节点连不上"
+                !m["xhttp-opts.extra"].isNullOrBlank() ->
+                    "节点 xhttp extra 高级参数暂不支持，这个节点连不上"
                 else -> ""
             }
+            val (clashPath, clashEd) = splitWsEd(
+                m["ws-opts.path"] ?: m["grpc-opts.grpc-service-name"]
+                    ?: m["grpc-opts.servicename"]
+                    ?: m["h2-opts.path"] ?: m["http-opts.path"]
+                    ?: m["httpupgrade-opts.path"] ?: m["xhttp-opts.path"] ?: "")
             out.add(ProxyNode(
                 protocol = proto, name = m["name"]?.ifBlank { server } ?: server.ifBlank { proto },
                 server = server, port = port,
@@ -499,10 +679,9 @@ object ProtocolParser {
                     else -> ""
                 },
                 sni = m["servername"] ?: m["sni"] ?: m["ws-opts.headers.host"] ?: "",
-                host = m["ws-opts.headers.host"] ?: m["h2-opts.host"] ?: m["httpupgrade-opts.host"] ?: "",
-                path = m["ws-opts.path"] ?: m["grpc-opts.grpc-service-name"] ?: m["grpc-opts.servicename"]
-                    ?: m["h2-opts.path"] ?: m["http-opts.path"] ?: m["httpupgrade-opts.path"]
-                    ?: m["xhttp-opts.path"] ?: "",
+                host = m["ws-opts.headers.host"] ?: m["h2-opts.host"]
+                    ?: m["httpupgrade-opts.host"] ?: m["xhttp-opts.host"] ?: "",
+                path = clashPath,
                 flow = (m["flow"] ?: "").lowercase(),
                 publicKey = m["reality-opts.public-key"] ?: "",
                 shortId = m["reality-opts.short-id"] ?: "",
@@ -516,7 +695,7 @@ object ProtocolParser {
                 congestion = (m["congestion-controller"] ?: m["congestion-control"] ?: "").lowercase(),
                 udpRelayMode = (m["udp-relay-mode"] ?: "").lowercase(),
                 upMbps = leadingInt(m["up"]), downMbps = leadingInt(m["down"]),
-                serverPorts = m["ports"] ?: "",
+                serverPorts = m["ports"] ?: m["mport"] ?: "",
                 zeroRtt = yamlBool(m["reduce-rtt"]),
                 // Clash SS plugin/plugin-opts 必须拦截，不能当普通 SS 裸连
                 plugin = m["plugin"]?.takeIf { it.isNotBlank() }
@@ -524,7 +703,15 @@ object ProtocolParser {
                 encryption = (m["encryption"] ?: "").lowercase(),
                 // Clash fingerprint 是证书指纹 pin，client-fingerprint 才是 uTLS
                 pinSha256 = m["pinsha256"] ?: m["pin-sha256"] ?: m["fingerprint"] ?: "",
-                extraUnsupported = extra
+                extraUnsupported = extra,
+                hopIntervalSec = leadingInt(m["hop-interval"] ?: m["hop_interval"]),
+                packetEncoding = (m["packet-encoding"] ?: "").lowercase(),
+                disableSni = yamlBool(m["disable-sni"]),
+                xhttpMode = (m["xhttp-opts.mode"] ?: m["mode"] ?: "").lowercase(),
+                wsEarlyData = clashEd.takeIf { it > 0 }
+                    ?: leadingInt(m["ws-opts.max-early-data"]),
+                wsEarlyDataHeader = m["ws-opts.early-data-header-name"] ?: "",
+                domainStrategy = ipVersionStrategy(m["ip-version"])
             ).normalized())
         }
         var inProxies = false; var section = ""
@@ -738,10 +925,15 @@ object ProtocolParser {
     /** 订阅文本 -> 机场节点列表（链接行 / base64链接 / Clash YAML） */
     fun parseSubscription(text: String): List<ProxyNode> {
         val clash = parseClashYaml(text)
-        if (clash.isNotEmpty()) return clash
         var body = text.trim()
         if (!body.contains("://")) b64(body)?.let { if (it.contains("://")) body = it }
-        return body.lines().mapNotNull { parseLink(it.trim()) }
+        // 混合文本（Clash + 链接行）两者都取，不因有 Clash 丢链接行
+        val links = body.lines().mapNotNull { parseLink(it.trim()) }
+        if (clash.isEmpty()) return links
+        val seen = clash.map { "${it.protocol}|${it.server}|${it.port}|${it.name}" }
+            .toMutableSet()
+        return clash + links.filter {
+            seen.add("${it.protocol}|${it.server}|${it.port}|${it.name}") }
     }
 }
 
@@ -758,7 +950,11 @@ fun ProxyNode.toJson(): String {
     .put("upMbps", n.upMbps).put("downMbps", n.downMbps).put("serverPorts", n.serverPorts)
     .put("zeroRtt", n.zeroRtt).put("plugin", n.plugin)
     .put("encryption", n.encryption).put("pinSha256", n.pinSha256)
-    .put("extraUnsupported", n.extraUnsupported).toString()
+    .put("extraUnsupported", n.extraUnsupported)
+    .put("hopIntervalSec", n.hopIntervalSec).put("packetEncoding", n.packetEncoding)
+    .put("disableSni", n.disableSni).put("xhttpMode", n.xhttpMode)
+    .put("wsEarlyData", n.wsEarlyData).put("wsEarlyDataHeader", n.wsEarlyDataHeader)
+    .put("domainStrategy", n.domainStrategy).toString()
 }
 
 fun proxyNodeFromJson(s: String): ProxyNode? = runCatching {
@@ -772,15 +968,24 @@ fun proxyNodeFromJson(s: String): ProxyNode? = runCatching {
         o.optBoolean("insecure"), o.optString("congestion"), o.optString("udpRelayMode"),
         o.optInt("upMbps"), o.optInt("downMbps"), o.optString("serverPorts"), o.optBoolean("zeroRtt"),
         o.optString("plugin"), o.optString("encryption"), o.optString("pinSha256"),
-        o.optString("extraUnsupported")).normalized()
+        o.optString("extraUnsupported"), o.optInt("hopIntervalSec"),
+        o.optString("packetEncoding"), o.optBoolean("disableSni"),
+        o.optString("xhttpMode"), o.optInt("wsEarlyData"),
+        o.optString("wsEarlyDataHeader"), o.optString("domainStrategy")).normalized()
 }.getOrNull()
 
 
 /** 备份导出文本：WireGuard导出配置块，机场节点导出原始链接（可再导入） */
 fun NodeConfig.exportText(): String =
-    if (protocol == "wireguard") if (configText.trimStart().startsWith("#")) configText else "# $name\n$configText"
+    if (protocol == "wireguard")
+        if (configText.trimStart().startsWith("#")) configText else "# $name\n$configText"
     else proxyNodeFromJson(configText)?.let { pn ->
-        pn.raw.takeIf { it.isNotBlank() } ?: pn.toLink()
+        // 不支持节点导出必须保留标记，导入后仍明确报错、不变可连裸连
+        if (pn.extraUnsupported.isNotBlank() && pn.raw.isNotBlank()) {
+            val marker = java.util.Base64.getEncoder().encodeToString(
+                pn.extraUnsupported.toByteArray(Charsets.UTF_8))
+            "#QINGFENG-UNSUPPORTED $marker\n" + pn.raw
+        } else pn.raw.takeIf { it.isNotBlank() } ?: pn.toLink()
     } ?: "# $name\n$configText"
 
 /** 由节点字段生成分享链接（Clash 导入的节点没有原始链接，备份靠它恢复） */
@@ -789,35 +994,50 @@ fun ProxyNode.toLink(): String {
     return n.toLinkNormalized()
 }
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 private fun ProxyNode.toLinkNormalized(): String {
     fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8").replace("+", "%20")
     val serverHost = if (server.contains(":")) "[$server]" else server
     val frag = "#" + enc(name)
     fun query(pairs: List<Pair<String, String>>): String {
-        val q = pairs.filter { it.second.isNotEmpty() }.joinToString("&") { "${it.first}=${enc(it.second)}" }
+        val all = pairs + ("qingfeng-unsupported" to extraUnsupported)
+        val q = all.filter { it.second.isNotEmpty() }
+            .joinToString("&") { "${it.first}=${enc(it.second)}" }
         return if (q.isEmpty()) "" else "?$q"
     }
+    val wsPathOut = if (wsEarlyData > 0 && network == "ws")
+        path + (if (path.contains("?")) "&" else "?") + "ed=" + wsEarlyData else path
     return when (protocol) {
         "vless" -> "vless://$uuid@$serverHost:$port" + query(listOf(
-            "security" to security, "sni" to sni, "host" to this.host, "path" to path,
+            "security" to security, "sni" to sni, "host" to this.host, "path" to wsPathOut,
             "type" to network, "flow" to flow, "pbk" to publicKey, "sid" to shortId,
             "fp" to fingerprint, "alpn" to alpn, "encryption" to encryption,
-            "pinSHA256" to pinSha256,
+            "pinSHA256" to pinSha256, "packet-encoding" to packetEncoding,
+            "mode" to xhttpMode,
+            "disable-sni" to if (disableSni) "1" else "",
+            "ip-version" to domainStrategy,
             "allowInsecure" to if (insecure) "1" else "")) + frag
         "trojan" -> "trojan://${enc(password)}@$serverHost:$port" + query(listOf(
-            "security" to security, "sni" to sni, "host" to this.host, "path" to path,
+            "security" to security, "sni" to sni, "host" to this.host, "path" to wsPathOut,
             "type" to network, "flow" to flow, "pbk" to publicKey, "sid" to shortId,
             "fp" to fingerprint, "alpn" to alpn, "pinSHA256" to pinSha256,
+            "mode" to xhttpMode,
+            "disable-sni" to if (disableSni) "1" else "",
+            "ip-version" to domainStrategy,
             "allowInsecure" to if (insecure) "1" else "")) + frag
         "vmess" -> {
             val o = JSONObject().put("v", "2").put("ps", name).put("add", server)
                 .put("port", port.toString()).put("id", uuid).put("aid", alterId.toString())
                 .put("scy", method.ifEmpty { "auto" }).put("net", network).put("host", this.host)
-                .put("path", path).put("tls", if (security == "tls") "tls" else "")
+                .put("path", wsPathOut).put("tls", if (security == "tls") "tls" else "")
                 .put("security", security).put("pbk", publicKey).put("sid", shortId)
                 .put("fp", fingerprint).put("encryption", encryption)
                 .put("pinSHA256", pinSha256)
                 .put("sni", sni).put("alpn", alpn)
+                .put("qingfengUnsupported", extraUnsupported)
+                .put("packetEncoding", packetEncoding)
+                .put("disableSni", if (disableSni) "1" else "")
+                .put("mode", xhttpMode).put("ipVersion", domainStrategy)
                 .put("allowInsecure", if (insecure) "1" else "0")
             "vmess://" + Base64.getEncoder().encodeToString(o.toString().toByteArray())
         }
@@ -833,16 +1053,23 @@ private fun ProxyNode.toLinkNormalized(): String {
             "up" to if (upMbps > 0) upMbps.toString() else "",
             "down" to if (downMbps > 0) downMbps.toString() else "",
             "pinSHA256" to pinSha256, "fp" to fingerprint,
+            "hop-interval" to if (hopIntervalSec > 0) hopIntervalSec.toString() else "",
+            "disable-sni" to if (disableSni) "1" else "",
+            "ip-version" to domainStrategy,
             "ports" to serverPorts)) + frag
         "tuic" -> "tuic://$uuid:${enc(password)}@$serverHost:$port" + query(listOf(
             "sni" to sni, "alpn" to alpn, "congestion_control" to congestion,
             "udp_relay_mode" to udpRelayMode,
             "allow_insecure" to if (insecure) "1" else "",
             "pinSHA256" to pinSha256, "fp" to fingerprint,
+            "disable-sni" to if (disableSni) "1" else "",
+            "ip-version" to domainStrategy,
             "reduce_rtt" to if (zeroRtt) "1" else "")) + frag
         "anytls" -> "anytls://${enc(password)}@$serverHost:$port" + query(listOf(
             "sni" to sni, "fp" to fingerprint, "alpn" to alpn,
             "pinSHA256" to pinSha256,
+            "disable-sni" to if (disableSni) "1" else "",
+            "ip-version" to domainStrategy,
             "insecure" to if (insecure) "1" else "")) + frag
         else -> raw
     }
@@ -871,6 +1098,12 @@ object SingBoxConfig {
         mixedPassword: String = "",
         ipv6: Boolean = false
     ): String {
+        // 生成层防御：带语义不支持标记的节点不静默丢字段生成裸连配置
+        // （完整校验在连接前 unsupportedReason，含 UUID 等格式）
+        require(n.extraUnsupported.isBlank()) { n.extraUnsupported }
+        groupOutbounds.values.forEach { gn ->
+            require(gn.extraUnsupported.isBlank()) { gn.extraUnsupported }
+        }
         fun isIp(v: String) = DnsValidate.isIpLiteral(v)
         // 多 DNS 全生效（v3.1审查#9）：sing-box 无 DNS fallback/group server 类型，
         // 按角色分配使每个地址都进活路径——第1个=直连(CN分流/直连final)，
@@ -913,7 +1146,8 @@ object SingBoxConfig {
                 require(dnsOpt.doh.startsWith("https://")) { "DoH 必须以 https:// 开头" }
                 val dohBody = dnsOpt.doh.removePrefix("https://")
                 val hp = ConfigParser.endpointHostPort(dohBody.substringBefore("/"))
-                val dohHost = hp?.first ?: dohBody.substringBefore("/")
+                val dohHost = hp?.first
+                    ?: dohBody.substringBefore("/").trim('[', ']')
                 JSONObject().put("type", "https").put("tag", "dns-remote")
                     .put("server", dohHost)
                     .apply {
@@ -921,12 +1155,14 @@ object SingBoxConfig {
                         if (!isIp(dohHost)) put("tls", JSONObject().put("enabled", true)
                             .put("server_name", dohHost))
                     }
-                    .put("path", "/" + dohBody.substringAfter("/", "dns-query"))
+                    .put("path", "/" + dohBody.substringAfter("/", "dns-query")
+                        .substringBefore("#").substringBefore("?"))
                     .apply { if (dnsDetour != null) put("detour", dnsDetour) }.put("domain_resolver", "dns-bootstrap")
             }
             dnsOpt.dot.isNotBlank() -> {
                 val hp = ConfigParser.endpointHostPort(dnsOpt.dot.removePrefix("tls://"))
-                val dotHost = hp?.first ?: dnsOpt.dot.removePrefix("tls://")
+                val dotHost = hp?.first
+                    ?: dnsOpt.dot.removePrefix("tls://").trim('[', ']')
                 JSONObject().put("type", "tls").put("tag", "dns-remote")
                     .put("server", dotHost)
                     .apply {
@@ -953,23 +1189,28 @@ object SingBoxConfig {
         if (validHosts.isNotEmpty()) dnsRules.put(JSONObject()
             .put("domain", JSONArray(validHosts.keys.toList())).put("server", "dns-hosts"))
         if (mode == ProxyMode.RULE) {
-            // REJECT 域名在 DNS 层先拒，不向远程 DNS 暴露查询（审查P3#21）
-            for (r in custom.filter { it.action == RuleAction.REJECT &&
-                    it.type != RuleType.IP_CIDR }) {
-                val dr = JSONObject().put("action", "reject")
+            // 按自定义规则原顺序生成 DNS 决策，与数据路由首匹配一致：
+            // PROXY/分组域名也生成 dns-remote 终止匹配，不被后面的
+            // DIRECT/geosite-cn 抢先直连解析泄漏查询
+            for (r in custom) {
+                if (r.type == RuleType.IP_CIDR || r.type == RuleType.GEOIP_CN) continue
+                val dr = JSONObject()
+                when {
+                    r.action == RuleAction.REJECT -> dr.put("action", "reject")
+                    r.action == RuleAction.DIRECT -> dr.put("server", "dns-direct")
+                    else -> dr.put("server", "dns-remote")
+                }
                 when (r.type) {
                     RuleType.DOMAIN_SUFFIX -> dr.put("domain_suffix",
                         JSONArray().put(r.value.removePrefix("*.")))
-                    RuleType.DOMAIN_KEYWORD -> dr.put("domain_keyword", JSONArray().put(r.value))
-                    RuleType.IP_CIDR -> {}
+                    RuleType.DOMAIN_KEYWORD ->
+                        dr.put("domain_keyword", JSONArray().put(r.value))
+                    RuleType.GEOSITE_CN -> dr.put("rule_set",
+                        JSONArray().put("geosite-cn"))
+                    else -> {}
                 }
                 dnsRules.put(dr)
             }
-            // 自定义直连域名用直连 DNS 解析，与直连路由出口一致（审查P3#22收敛）
-            val directDomains = custom.filter { it.action == RuleAction.DIRECT &&
-                it.type == RuleType.DOMAIN_SUFFIX }.map { it.value.removePrefix("*.") }
-            if (directDomains.isNotEmpty()) dnsRules.put(JSONObject()
-                .put("domain_suffix", JSONArray(directDomains)).put("server", "dns-direct"))
             if (dnsOpt.split) dnsRules.put(JSONObject()
                 .put("rule_set", JSONArray().put("geosite-cn")).put("server", "dns-direct"))
         }
@@ -979,6 +1220,16 @@ object SingBoxConfig {
         // 兜底：写死解析器(8.8.8.8等)的53端口流量同样劫持进核心DNS，
         // 不靠 sniff 协议识别成败（识别漏了会落到 private/直连黑洞）
         routeRules.put(JSONObject().put("port", DNS_PORT).put("action", "hijack-dns"))
+        // mixed 入口（探测/测速）强制走 proxy：不被自定义直连/国内规则骗成
+        // 直连通而误判节点可用；直连模式无代理连接，入口走 direct
+        if (mixedPassword.isNotEmpty()) routeRules.put(JSONObject()
+            .put("inbound", JSONArray().put("mixed-in"))
+            .put("outbound", if (mode == ProxyMode.DIRECT) "direct" else "proxy"))
+        // IPv6 黑洞防护（v3.3真机）：未开 IPv6 时 v6 在自定义/私网规则之前
+        // 快速拒绝，自定义 v6 直连规则也不能绕过开关长挂起；TUN 仍双栈
+        // 抓 v6 防泄漏，DNS ipv4_only 不下发 AAAA，App 立即走 IPv4
+        if (!ipv6) routeRules.put(JSONObject()
+            .put("ip_version", IP_VERSION_6).put("action", "reject"))
         for (r in if (mode == ProxyMode.RULE) custom else emptyList()) {
             val rule = JSONObject()
             // 动作权威（审查P2#10）：DIRECT/REJECT 时残留 group 不得覆盖动作
@@ -993,15 +1244,12 @@ object SingBoxConfig {
                 RuleType.DOMAIN_SUFFIX -> rule.put("domain_suffix", JSONArray().put(r.value.removePrefix("*.")))
                 RuleType.DOMAIN_KEYWORD -> rule.put("domain_keyword", JSONArray().put(r.value))
                 RuleType.IP_CIDR -> rule.put("ip_cidr", JSONArray().put(if (r.value.contains("/")) r.value else r.value + if (r.value.contains(":")) "/128" else "/32"))
+                RuleType.GEOIP_CN -> rule.put("rule_set", JSONArray().put("geoip-cn"))
+                RuleType.GEOSITE_CN -> rule.put("rule_set", JSONArray().put("geosite-cn"))
             }
             routeRules.put(rule)
         }
         if (lanBypass) routeRules.put(JSONObject().put("ip_is_private", true).put("outbound", "direct"))
-        // IPv6 黑洞防护（v3.3真机：探针通、TUN没网）：节点多为IPv4出口，
-        // AAAA 经 TUN 抓进来后代理拨 v6 长时间挂起、App 不回落 v4。
-        // 未开 IPv6 开关时 v6 快速拒绝（TUN 仍双栈抓流量防泄漏，
-        // DNS ipv4_only 不下发 AAAA），App 立即走 IPv4。
-        if (!ipv6) routeRules.put(JSONObject().put("ip_version", IP_VERSION_6).put("action", "reject"))
         if (mode == ProxyMode.RULE) {
             routeRules.put(JSONObject().put("rule_set", JSONArray().put("geosite-cn")).put("outbound", "direct"))
             routeRules.put(JSONObject().put("rule_set", JSONArray().put("geoip-cn")).put("outbound", "direct"))
@@ -1015,7 +1263,7 @@ object SingBoxConfig {
         groupOutbounds.forEach { (gname, gn) -> outbounds.put(outbound(gn, "group:$gname")) }
         outbounds.put(JSONObject().put("type", "direct").put("tag", "direct"))
         val root = JSONObject()
-            .put("log", JSONObject().put("level", "info").put("timestamp", true))
+            .put("log", JSONObject().put("level", "warn").put("timestamp", true))
             .put("dns", JSONObject().put("servers", dnsServers).put("rules", dnsRules)
                 .put("final", if (mode == ProxyMode.DIRECT && dnsOpt.doh.isBlank() && dnsOpt.dot.isBlank())
                     "dns-direct" else "dns-remote")
@@ -1035,11 +1283,15 @@ object SingBoxConfig {
                 // 本地 SOCKS 入口：App 本身被排除在 TUN 外，出站探测/下载测速
                 // 必须经它才真正走代理，否则测的是直连（假测速）。每会话随机
                 // 凭据认证（审查#1）：同机其他 App 不能借它绕分应用排除走代理。
-                .put(JSONObject().put("type", "mixed").put("tag", "mixed-in")
-                    .put("listen", "127.0.0.1").put("listen_port", MIXED_PORT)
-                    .apply { if (mixedPassword.isNotEmpty()) put("users", JSONArray().put(
-                        JSONObject().put("username", mixedUser.ifEmpty { "qingfeng" })
-                            .put("password", mixedPassword))) }))
+                // 无凭据不生成 mixed 入口（绝不匿名开放本机代理入口）
+                .apply {
+                    if (mixedPassword.isNotEmpty()) put(JSONObject()
+                        .put("type", "mixed").put("tag", "mixed-in")
+                        .put("listen", "127.0.0.1").put("listen_port", MIXED_PORT)
+                        .put("users", JSONArray().put(JSONObject()
+                            .put("username", mixedUser.ifEmpty { "qingfeng" })
+                            .put("password", mixedPassword))))
+                })
             .put("outbounds", outbounds)
             .put("route", JSONObject().put("rules", routeRules)
                 .put("final", if (mode == ProxyMode.DIRECT) "direct" else "proxy")
@@ -1056,6 +1308,7 @@ object SingBoxConfig {
         val t = JSONObject().put("enabled", true)
             .put("server_name", n.sni.ifEmpty { n.server })
             .put("insecure", n.insecure)
+        if (n.disableSni) t.put("disable_sni", true)
         val alpn = n.alpn.ifEmpty { defaultAlpn }
         if (alpn.isNotEmpty()) t.put("alpn", JSONArray(alpn.split(",").map { it.trim() }.filter { it.isNotEmpty() }))
         // fp=none/unsafe/空 表示不用 uTLS，不能把 none/unsafe 当指纹名传给核心
@@ -1069,9 +1322,24 @@ object SingBoxConfig {
         return t
     }
 
+    @Suppress("CyclomaticComplexMethod")
     private fun transport(raw: ProxyNode): JSONObject? { val n = raw.normalized(); return when (n.network) {
         "ws" -> JSONObject().put("type", "ws").put("path", n.path.ifEmpty { "/" })
-            .apply { if (n.host.isNotEmpty()) put("headers", JSONObject().put("Host", n.host)) }
+            .apply {
+                if (n.host.isNotEmpty()) put("headers", JSONObject().put("Host", n.host))
+                if (n.wsEarlyData > 0) {
+                    put("max_early_data", n.wsEarlyData)
+                    put("early_data_header_name",
+                        n.wsEarlyDataHeader.ifEmpty { "Sec-WebSocket-Protocol" })
+                }
+            }
+        // 核心 lx 带 with_xhttp（v3.4 核实 build tags），生成 xhttp 传输
+        "xhttp" -> JSONObject().put("type", "xhttp")
+            .put("path", n.path.ifEmpty { "/" })
+            .apply {
+                if (n.host.isNotEmpty()) put("host", n.host)
+                if (n.xhttpMode.isNotEmpty()) put("mode", n.xhttpMode)
+            }
         "grpc" -> JSONObject().put("type", "grpc").put("service_name", n.path)
         "http", "h2" -> JSONObject().put("type", "http")
             .apply {
@@ -1081,7 +1349,7 @@ object SingBoxConfig {
         "httpupgrade" -> JSONObject().put("type", "httpupgrade").put("path", n.path.ifEmpty { "/" })
             .apply { if (n.host.isNotEmpty()) put("host", n.host) }
         "quic" -> JSONObject().put("type", "quic")
-        else -> null // tcp / xhttp 等 sing-box 无传输层时直连 TCP
+        else -> null // tcp 无传输层
     } }
 
     private fun outbound(raw: ProxyNode, tag: String): JSONObject {
@@ -1089,10 +1357,14 @@ object SingBoxConfig {
         val o = JSONObject().put("type", n.protocol).put("tag", tag)
             .put("server", n.server).put("server_port", n.port)
             .put("domain_resolver", "dns-bootstrap")
+        if (n.domainStrategy.isNotEmpty())
+            o.put("domain_strategy", n.domainStrategy)
         when (n.protocol) {
             "vless" -> {
                 o.put("uuid", n.uuid)
                 if (n.flow.isNotEmpty()) o.put("flow", n.flow)
+                if (n.packetEncoding.isNotEmpty() && n.packetEncoding != "none")
+                    o.put("packet_encoding", n.packetEncoding)
                 if (n.security == "tls" || n.security == "reality") o.put("tls", tls(n))
                 transport(n)?.let { o.put("transport", it) }
             }
@@ -1113,6 +1385,8 @@ object SingBoxConfig {
                 if (n.downMbps > 0) o.put("down_mbps", n.downMbps)
                 if (n.serverPorts.isNotBlank()) o.put("server_ports",
                     JSONArray(n.serverPorts.split(",").map { val p = it.trim().replace("-", ":"); if (p.contains(":")) p else "$p:$p" }))
+                if (n.hopIntervalSec > 0)
+                    o.put("hop_interval", "${n.hopIntervalSec}s")
                 if (n.obfs.isNotEmpty()) o.put("obfs", JSONObject()
                     .put("type", n.obfs).put("password", n.obfsPassword))
                 o.put("tls", tls(n, "h3"))

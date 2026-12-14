@@ -56,8 +56,9 @@ class V21Test {
             NodeConfig("b", "B", "h:2", "", latencyMs = 50),
             NodeConfig("c", "C", "h:3", "", latencyMs = -1))
         assertEquals("B", PolicyGroup("g", GroupType.URL_TEST, builtin = true).resolve(nodes, "a")?.name)
-        assertEquals("A", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null)?.name)
-        assertEquals("B", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null, tried = setOf("a"))?.name)
+        // v3.4: FALLBACK 有延迟数据时用最快可达
+        assertEquals("B", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null)?.name)
+        assertEquals("A", PolicyGroup("g", GroupType.FALLBACK, builtin = true).resolve(nodes, null, tried = setOf("b"))?.name)
         assertEquals("A", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 0)?.name)
         assertEquals("B", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 1)?.name)
         assertEquals("C", PolicyGroup("g", GroupType.LOAD_BALANCE, builtin = true).resolve(nodes, null, rrCounter = 5)?.name)

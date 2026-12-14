@@ -74,4 +74,25 @@ if grep -rniE "ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN (RSA |EC 
   echo "发现疑似密钥/节点信息，拦截"; exit 1
 fi
 echo "扫描干净"
+echo "== 版本号单点校验 =="
+VNAME=$(grep -o 'const val NAME = "[^"]*"' app/src/main/java/com/jianbin/vpn/CoreRuntime.kt | cut -d'"' -f2)
+grep -q "QingFengVPN/$VNAME" app/src/main/java/com/jianbin/vpn/CoreRuntime.kt || { echo "UA与版本号不一致"; exit 1; }
+if grep -rn "QingFengVPN/[0-9]" app/src/main/java --include='*.kt' | grep -v CoreRuntime; then
+  echo "UA硬编码版本号（应走 AppVersion.UA）"; exit 1
+fi
+grep -q "v$VNAME" README.md || { echo "README版本号不一致"; exit 1; }
+echo "版本号 v$VNAME 一致"
+
+echo "== 打包冒烟（aar 结构） =="
+python3 - <<'PYEOF'
+import zipfile
+t = zipfile.ZipFile('.ci-deps/tunnel.aar').namelist()
+for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'):
+    for so in ('libwg-go.so', 'libwg.so', 'libwg-quick.so'):
+        assert f'jni/{abi}/{so}' in t, f'tunnel {abi}/{so} missing'
+b = zipfile.ZipFile('.ci-deps/libbox.aar').namelist()
+assert 'jni/arm64-v8a/libbox.so' in b, 'libbox arm64 missing'
+assert not any('libgojni' in n for n in t + b), 'libgojni must not exist'
+print('aar packaging smoke OK')
+PYEOF
 echo "全部检查通过"

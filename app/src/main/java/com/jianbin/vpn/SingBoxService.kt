@@ -31,13 +31,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * 状态/日志走文件（CoreState/CoreLog），主进程轮询；异常捕获 Throwable。
  */
 class SingBoxService : VpnService() {
-    private var server: CommandServer? = null
+    @Volatile private var server: CommandServer? = null
     // 本实例身份：旧实例 onDestroy 的停止不能覆盖新实例已写入的 running 状态
     private val instanceId = "${android.os.Process.myPid()}-${System.identityHashCode(this)}-${System.currentTimeMillis()}"
-    private var tunFd: ParcelFileDescriptor? = null
+    @Volatile private var tunFd: ParcelFileDescriptor? = null
     /** 当前核心请求的不可变快照（分应用排除列表），只在 coreExecutor 上随请求切换，
      *  主线程不得提前替换，避免 A 启动途中 openTun 串用 B 的列表（apikey审查#11） */
     @Volatile private var requestExcludedApps: List<String> = emptyList()
+    @Volatile private var requestIncludedApps: List<String> = emptyList()
+    /** 停止/丢弃 native 关闭进行中的代次；超时看门狗据此杀进程自恢复 */
+    @Volatile private var stoppingGen = -1
     private val generation = AtomicInteger(0)
     /** 已完成（成功或失败）的最新启动代次；看门狗据此判断 native 是否卡死 */
     @Volatile private var completedGen = 0
@@ -153,6 +156,8 @@ class SingBoxService : VpnService() {
             val includePkgs = mutableListOf<String>()
             val incIt = options?.includePackage
             while (incIt != null && incIt.hasNext()) includePkgs.add(incIt.next())
+            // 分应用 include 模式（App 内选择）：只让选中的应用走 VPN
+            includePkgs.addAll(requestIncludedApps)
             val excludePkgs = mutableSetOf<String>()
             val excIt = options?.excludePackage
             while (excIt != null && excIt.hasNext()) excludePkgs.add(excIt.next())
@@ -325,9 +330,15 @@ class SingBoxService : VpnService() {
                     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
                         notifyDefaultInterface(network)
                 }
-                // 注册成功后才发布；先赋值再注册若抛错会留下"已注册"假状态
-                cm.registerDefaultNetworkCallback(cb)
-                networkCallback = cb
+                // 注册+发布与注销同锁串行；注册后复核 owner，
+                // 已过期立即注销不发布（防遗留注册失去 owner）
+                synchronized(notifyLock) {
+                    if (networkCallback == null) {
+                        cm.registerDefaultNetworkCallback(cb)
+                        if (interfaceListener === l) networkCallback = cb
+                        else runCatching { cm.unregisterNetworkCallback(cb) }
+                    }
+                }
                 }
             }.onFailure {
                 networkCallback = null
@@ -353,17 +364,41 @@ class SingBoxService : VpnService() {
     }
 
     private fun unregisterNetworkCallback() {
-        val cb = networkCallback ?: return
-        networkCallback = null
+        val cb = synchronized(notifyLock) {
+            val c = networkCallback; networkCallback = null; c
+        } ?: return
         runCatching {
             getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
         }.onFailure { CoreLog.add("注销网络回调失败：${it.message}") }
+    }
+
+    /**
+     * 停止卡 native 看门狗：closeService/close 超时未返回（stoppingGen
+     * 未被完成路径清掉）时杀 :singbox 进程自恢复（TUN 随进程亡而撤销）。
+     * 新请求排在单线程 executor 队列尾、永远跑不到，杀进程是唯一恢复，
+     * 故不因 generation 已推进而放弃；停止正常完成会清 stoppingGen，
+     * 不误杀已恢复的新会话。
+     */
+    private fun scheduleStopWatchdog(gen: Int) {
+        stoppingGen = gen
+        Thread {
+            Thread.sleep(STOP_WATCHDOG_MS)
+            if (stoppingGen == gen) {
+                CoreLog.add("停止核心超时未返回，判定native卡死，终止核心进程自恢复")
+                CoreState.write(this, false, "停止核心卡死，已终止核心进程，请重试",
+                    step = "已停止", session = "$instanceId:stopped")
+                CoreLog.flush(FLUSH_MS)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+        }.apply { isDaemon = true; name = "singbox-stop-watchdog" }.start()
     }
 
     /** 丢弃 CommandServer：半坏实例绝不复用（start/startOrReload 失败后内部状态未知） */
     private fun discardServerLocked(reason: String) {
         val srv = server ?: return
         server = null
+        val stopGen = generation.get()
+        scheduleStopWatchdog(stopGen)
         runCatching { srv.closeService() }
             .onFailure { CoreLog.add("丢弃CommandServer($reason) closeService异常：${it.message}") }
         runCatching { srv.close() }
@@ -372,6 +407,8 @@ class SingBoxService : VpnService() {
         // 队列回收，频繁重连累积；destroy 后 GC 再 destroy 同 refnum 为空操作
         runCatching { go.Seq.destroyRef(srv.refnum) }
             .onFailure { CoreLog.add("丢弃CommandServer($reason) destroyRef异常：${it.message}") }
+        // 完成即清（不看 generation 是否已推进），否则新会话会被误杀
+        if (stoppingGen == stopGen) stoppingGen = -1
     }
 
     private fun stringIterator(values: List<String>): StringIterator {
@@ -470,6 +507,7 @@ class SingBoxService : VpnService() {
         CoreLog.init(this)
     }
 
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         CoreLog.init(this)
         if (intent?.action == ACTION_STOP) {
@@ -486,33 +524,50 @@ class SingBoxService : VpnService() {
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
             // 主进程以 startForegroundService 发停止（后台 startService 会被拒绝），
-            // 先前台化再停，避免 FGS 超时/停止指令丢失
-            startForegroundNotification()
+            // 先前台化再停，避免 FGS 超时/停止指令丢失；前台化失败也要停：
+            // 写状态 + stopSelf 兜底，不让服务以非前台形态残留
+            val fgOk = startForegroundNotification()
+            if (!fgOk) {
+                CoreLog.add("停止指令前台化失败，仍执行停止并 stopSelf 兜底")
+                CoreState.write(this, false, step = "stopping",
+                    session = "$instanceId:stopping")
+            }
             coreExecutor.execute {
                 if (generation.get() != myGen) {
                     CoreLog.add("跳过过期停止请求（已有更新的连接/断开请求）")
                     return@execute
                 }
                 stopCoreLocked()
-                stopSelfResult(startId)
+                if (fgOk) stopSelfResult(startId) else stopSelf()
             }
             return START_NOT_STICKY
         }
         val excludedSnapshot: List<String> =
             intent?.getStringArrayListExtra("excludedApps")?.toList() ?: emptyList()
+        val includedSnapshot: List<String> =
+            intent?.getStringArrayListExtra("includedApps")?.toList() ?: emptyList()
+        val genBefore = generation.get()
         if (!startForegroundNotification()) {
-            // 前台化失败继续起核心会被系统杀/FGS 超时崩溃，直接报错停本次启动
+            // 前台化失败继续起核心会被系统杀/FGS 超时崩溃，直接报错停本次启动；
+            // 已有更新请求/旧会话存活时不误杀、不覆盖状态
             CoreLog.add("sing-box启动失败：前台服务启动失败")
-            if (CoreState.read(this)?.isAlive() != true)
-                CoreState.write(this, false, "前台服务启动失败", session = "$instanceId:fgfail")
-            stopSelfResult(startId); return START_NOT_STICKY
+            if (generation.get() == genBefore &&
+                CoreState.read(this)?.isAlive() != true) {
+                CoreState.write(this, false, "前台服务启动失败",
+                    session = "$instanceId:fgfail")
+                stopSelfResult(startId)
+            }
+            return START_NOT_STICKY
         }
         val config = intent?.getStringExtra("config") ?: run {
             CoreLog.add("sing-box启动失败：无配置")
-            if (CoreState.read(this)?.isAlive() != true)
+            if (generation.get() == genBefore &&
+                CoreState.read(this)?.isAlive() != true) {
                 CoreState.write(this, false, "无配置", session = "$instanceId:noconfig")
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelfResult(startId); return START_NOT_STICKY
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                stopSelfResult(startId)
+            }
+            return START_NOT_STICKY
         }
         val myGen = generation.incrementAndGet()
         // 主进程本次连接的 session 标识（审查#2）：状态 session 带上它，
@@ -521,7 +576,8 @@ class SingBoxService : VpnService() {
         // 立即发布本会话 starting，避免主进程读到上一会话残留的 running=true
         CoreState.write(this, false, step = "starting", session = sessionId(myGen, clientSession))
         coreExecutor.execute {
-            startCoreLocked(config, myGen, excludedSnapshot, clientSession, startId) }
+            startCoreLocked(config, myGen, excludedSnapshot, includedSnapshot,
+                clientSession, startId) }
         return START_NOT_STICKY
     }
 
@@ -529,8 +585,10 @@ class SingBoxService : VpnService() {
     private fun sessionId(gen: Int, clientSession: String = "") =
         "$instanceId:gen$gen" + if (clientSession.isEmpty()) "" else ":$clientSession"
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount",
+        "LongParameterList")
     private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List<String>,
+                                includedSnapshot: List<String>,
                                 clientSession: String, startId: Int) {
         executingGen = myGen; executingSince = System.currentTimeMillis()
         // 看门狗从实际执行起算（审查#8）：排队等待不计入 45 秒，排队久不误杀；
@@ -542,6 +600,8 @@ class SingBoxService : VpnService() {
             if (watchdogGen == myGen && completedGen < myGen) {
                 CoreLog.add("启动已超8秒，当前停在步骤：${CoreState.read(this)?.step ?: "未知"}")
                 Thread.sleep(37000)
+                // completedGen<myGen 即启动仍卡在 executor 上，新请求排队
+                // 永远跑不到，杀进程是唯一恢复；启动正常完成会清 watchdogGen
                 if (watchdogGen == myGen && completedGen < myGen) {
                     CoreLog.add("核心启动45秒未返回，判定native卡死，终止核心进程自恢复")
                     CoreState.write(this, false, "核心启动卡死，已终止核心进程，请重试",
@@ -552,10 +612,12 @@ class SingBoxService : VpnService() {
             }
         }.apply { isDaemon = true; name = "singbox-watchdog" }.start()
         requestExcludedApps = excludedSnapshot
+        requestIncludedApps = includedSnapshot
         fun step(name: String) {
             CoreLog.add("启动步骤：$name")
             if (generation.get() == myGen)
-                CoreState.write(this, false, step = name, session = sessionId(myGen, clientSession))
+                CoreState.writeIfSession(this, sessionId(myGen, clientSession),
+                    false, step = name)
         }
         try {
             // 只在配置真引用规则集时提取（审查P2#13）：全局模式 asset 缺失不该启动失败
@@ -609,7 +671,8 @@ class SingBoxService : VpnService() {
                 return
             }
             step("核心回报启动完成")
-            CoreState.write(this, true, step = "核心已启动", session = sessionId(myGen, clientSession))
+            CoreState.writeIfSession(this, sessionId(myGen, clientSession),
+                true, step = "核心已启动")
             CoreLog.add("sing-box核心已启动")
             startHeartbeat(myGen, clientSession)
         } catch (t: Throwable) {
@@ -647,12 +710,12 @@ class SingBoxService : VpnService() {
                     // 续写假 running，写终态让界面对账断开
                     if (server == null || tunFd == null) {
                         CoreLog.add("心跳发现核心/TUN已不在，停止续写运行状态")
-                        CoreState.write(this, false, "核心已停止", step = "已停止",
-                            session = sessionId(gen, clientSession))
+                        CoreState.writeIfSession(this, sessionId(gen, clientSession),
+                            false, "核心已停止", step = "已停止")
                         alive = false
                     } else {
-                        CoreState.write(this, true, step = "核心已启动",
-                            session = sessionId(gen, clientSession))
+                        CoreState.writeIfSession(this, sessionId(gen, clientSession),
+                            true, step = "核心已启动")
                     }
                 }
             }
@@ -713,6 +776,8 @@ class SingBoxService : VpnService() {
     /** 只在 coreExecutor 单线程上跑（onDestroy/onRevoke 除外，那时进程将亡） */
     private fun stopCoreLocked(error: String? = null, session: String? = null) {
         heartbeatGen = -1
+        val stopGen = generation.get()
+        scheduleStopWatchdog(stopGen)
         // 停止顺序（审查#3）：先关 TUN 断流量黑洞，再 closeService 关核心；
         // 反过来核心先关、TUN 还在时流量进黑洞且 VPN 图标残留
         runCatching { tunFd?.close() }
@@ -729,17 +794,23 @@ class SingBoxService : VpnService() {
             else -> curSession.startsWith("$instanceId:")
         }
         if (mayWrite) {
-            CoreState.write(this, false, error, step = "已停止",
-                session = session ?: "$instanceId:stopped")
+            if (session != null) CoreState.writeIfSession(this, session,
+                false, error, step = "已停止")
+            else CoreState.write(this, false, error, step = "已停止",
+                session = "$instanceId:stopped")
         } else {
             CoreLog.add("停止状态未写入：当前状态已属更新会话，不覆盖")
         }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        if (stoppingGen == stopGen) stoppingGen = -1
     }
 
     override fun onDestroy() {
         heartbeatGen = -1
+        // 不取消启动看门狗：启动卡 native 时停止任务排队跑不到，
+        // 看门狗 45 秒杀进程是唯一恢复（v3.2 追加 P1，勿回归）
         generation.incrementAndGet()
+        unregisterNetworkCallback()
         // 停止任务排在串行队列尾：已排队的启动先被 generation 作废/完成，再关核心；
         // stopCoreLocked 按 owner 写状态，不覆盖新实例
         runCatching { coreExecutor.execute { stopCoreLocked(); coreExecutor.shutdown() } }
@@ -762,6 +833,7 @@ class SingBoxService : VpnService() {
         private const val IFF_RUNNING = 0x40
         private const val RETRY_BASE_MS = 2000L
         private const val STUCK_STOP_MS = 12_000L
+        private const val STOP_WATCHDOG_MS = 12_000L
         private const val FLUSH_MS = 300L
         @Volatile private var setupDone = false
     }

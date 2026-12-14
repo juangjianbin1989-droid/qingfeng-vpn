@@ -7,7 +7,10 @@ enum class ProxyMode(val label: String, val desc: String) {
 }
 
 enum class RuleAction(val label: String) { DIRECT("直连"), PROXY("代理"), REJECT("拒绝") }
-enum class RuleType(val label: String) { DOMAIN_SUFFIX("域名后缀"), DOMAIN_KEYWORD("域名关键词"), IP_CIDR("IP段") }
+enum class RuleType(val label: String) {
+    DOMAIN_SUFFIX("域名后缀"), DOMAIN_KEYWORD("域名关键词"), IP_CIDR("IP段"),
+    GEOIP_CN("国内IP(GEOIP,CN)"), GEOSITE_CN("国内域名(GEOSITE,CN)")
+}
 
 data class ProxyRule(val type: RuleType, val value: String, val action: RuleAction, val group: String = "") {
     fun serialize() = "${type.name}|${esc(value.trim().lowercase().removePrefix("*."))}|${action.name}|${esc(group)}"
@@ -55,6 +58,8 @@ data class ProxyRule(val type: RuleType, val value: String, val action: RuleActi
                     if (!v.contains(".") || !DnsValidate.isHostname(v)) "域名后缀如 example.com" else null
                 RuleType.DOMAIN_KEYWORD ->
                     if (v.contains("/") || v.contains(":")) "关键词不能含 / 或 :" else null
+                RuleType.GEOIP_CN, RuleType.GEOSITE_CN ->
+                    if (v != "cn") "只支持 CN，如 cn" else null
             }
         }
     }
@@ -152,6 +157,11 @@ object RuleEngine {
                 RuleType.DOMAIN_KEYWORD -> !isIp && t.contains(rv)
                 RuleType.IP_CIDR -> isIp && if (t.contains(":"))
                     ipv6InCidr(t, rv) else ipInCidr(t, if (rv.contains("/")) rv else rv + "/32")
+                // 规则测试近似：内置精简 CN 段/域名集，非核心全量规则集
+                RuleType.GEOIP_CN -> isIp && !t.contains(":") &&
+                    cnCidrs.any { ipInCidr(t, it) }
+                RuleType.GEOSITE_CN -> !isIp &&
+                    cnDomainSuffixes.any { t == it || t.endsWith("." + it) }
             }
             if (hit) return r.action to "自定义规则 ${r.type.label} ${r.value}"
         }
@@ -201,9 +211,11 @@ object RuleEngine {
      * 按模式改写WireGuard配置：AllowedIPs / DNS / 分应用。
      * directIps：连接时解析出的自定义直连域名IP（/32排除）。
      */
+    @Suppress("LongParameterList", "CyclomaticComplexMethod")
     fun applyToConfig(
         configText: String, mode: ProxyMode, lanBypass: Boolean, ipv6: Boolean,
-        dns: String?, excludedApps: Set<String>, directIps: List<String> = emptyList()
+        dns: String?, excludedApps: Set<String>, directIps: List<String> = emptyList(),
+        includedApps: Set<String> = emptySet()
     ): String {
         val allowed: List<String> = when (mode) {
             ProxyMode.GLOBAL -> if (lanBypass) complementCidrs(privateCidrs) else listOf("0.0.0.0/0")
@@ -226,6 +238,18 @@ object RuleEngine {
         // 分应用排除：与配置里已有的 ExcludedApplications 合并，不静默忽略用户选择；
         // 包名白名单校验防换行/逗号注入
         val pkgRe = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        // 分应用 include 模式：IncludedApplications 与 Excluded 不能共存，
+        // include 非空时只写 Included（减排除集在本函数外已处理语义）
+        val safeIncluded = includedApps.filter { pkgRe.matches(it) }.toSortedSet()
+        if (safeIncluded.isNotEmpty()) {
+            text = text.replace(Regex("(?im)^\\s*ExcludedApplications\\s*=.*$\n?"), "")
+            text = if (Regex("(?im)^\\s*IncludedApplications\\s*=.*$").containsMatchIn(text))
+                text.replace(Regex("(?im)^\\s*IncludedApplications\\s*=.*$"),
+                    "IncludedApplications = " + safeIncluded.joinToString(", "))
+            else text.replace("[Interface]",
+                "[Interface]\nIncludedApplications = " + safeIncluded.joinToString(", "))
+            return text
+        }
         val safeExcluded = excludedApps.filter { pkgRe.matches(it) }.toMutableSet()
         if (safeExcluded.isNotEmpty()) {
             val existing = Regex("(?im)^\\s*ExcludedApplications\\s*=\\s*(.*)$").find(text)
@@ -240,5 +264,75 @@ object RuleEngine {
             }
         }
         return text
+    }
+}
+
+/**
+ * Clash rules 基础子集导入：DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/IP-CIDR/
+ * IP-CIDR6/GEOIP,CN/GEOSITE,CN/MATCH 映射现有规则；不支持条数明示，
+ * 不静默丢弃。DOMAIN 精确域名映射为后缀（略宽，导入时明示近似）。
+ */
+object ClashRuleImport {
+    data class Result(
+        val rules: List<ProxyRule>, val unsupported: Int,
+        val total: Int, val matchTarget: String = ""
+    )
+    private const val MAX_RULES = 2000
+    @Suppress("CyclomaticComplexMethod", "ComplexCondition",
+        "LoopWithTooManyJumpStatements", "MagicNumber")
+    fun parse(text: String, groupNames: Set<String> = emptySet()): Result {
+        var inRules = false
+        val out = mutableListOf<ProxyRule>()
+        var unsupported = 0; var total = 0; var matchTarget = ""
+        for (rawLine in text.lines()) {
+            val line = rawLine.trimEnd()
+            if (line.matches(Regex("^rules:\\s*$"))) { inRules = true; continue }
+            if (inRules && line.matches(Regex("^[a-zA-Z-]+:.*")) &&
+                !line.startsWith(" ") && !line.startsWith("-")) break
+            if (!inRules) continue
+            val t = line.trim()
+            if (!t.startsWith("-")) continue
+            val body = t.removePrefix("-").trim().trim('"', '\'')
+            if (body.isEmpty()) continue
+            total++
+            val parts = body.split(",").map { it.trim() }
+            val type = parts.getOrNull(0)?.uppercase() ?: ""
+            if (type == "MATCH" || type == "FINAL") {
+                matchTarget = parts.getOrNull(1) ?: ""
+                if (matchTarget.uppercase() !in listOf("DIRECT", "PROXY"))
+                    unsupported++
+                continue
+            }
+            if (parts.size < 3) { unsupported++; continue }
+            val value = parts[1].lowercase().removePrefix("*.")
+            val target = parts[2]
+            val (action, group) = when {
+                target.equals("DIRECT", true) -> RuleAction.DIRECT to ""
+                target.equals("PROXY", true) -> RuleAction.PROXY to ""
+                target.equals("REJECT", true) ||
+                    target.equals("REJECT-DROP", true) -> RuleAction.REJECT to ""
+                target in groupNames -> RuleAction.PROXY to target
+                // 未知目标按策略组名保留（组可能随订阅一并导入），
+                // 连接时组不可用会明示，不静默改直连
+                target.isNotBlank() && target.length <= 64 &&
+                    target.none { it.code < 0x20 } -> RuleAction.PROXY to target
+                else -> { unsupported++; continue }
+            }
+            val ruleType = when (type) {
+                "DOMAIN", "DOMAIN-SUFFIX" -> RuleType.DOMAIN_SUFFIX
+                "DOMAIN-KEYWORD" -> RuleType.DOMAIN_KEYWORD
+                "IP-CIDR", "IP-CIDR6" -> RuleType.IP_CIDR
+                "GEOIP" -> if (value == "cn") RuleType.GEOIP_CN else null
+                "GEOSITE" -> if (value == "cn") RuleType.GEOSITE_CN else null
+                else -> null
+            }
+            if (ruleType == null) { unsupported++; continue }
+            val v = if (ruleType == RuleType.GEOIP_CN ||
+                ruleType == RuleType.GEOSITE_CN) "cn" else value
+            if (ProxyRule.validate(ruleType, v) != null) { unsupported++; continue }
+            if (out.size >= MAX_RULES) { unsupported++; continue }
+            out.add(ProxyRule(ruleType, v, action, group))
+        }
+        return Result(out, unsupported, total, matchTarget)
     }
 }

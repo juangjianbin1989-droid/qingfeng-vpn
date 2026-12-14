@@ -1,8 +1,13 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
 }
+// 版本号单点：CoreRuntime.kt AppVersion，gradle/build-manual/UA 都读它
+val coreRuntime = file("src/main/java/com/jianbin/vpn/CoreRuntime.kt").readText()
+val appVersionName = Regex("const val NAME = \"([^\"]+)\"")
+    .find(coreRuntime)!!.groupValues[1]
+val appVersionCode = Regex("const val CODE = (\d+)")
+    .find(coreRuntime)!!.groupValues[1].toInt()
 android {
     namespace = "com.jianbin.vpn"
     compileSdk = 34
@@ -10,21 +15,20 @@ android {
         applicationId = "com.jianbin.vpn"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "3.3"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    // 正式打包走 build-manual.sh（libbox aar 不在 Maven）；gradle 仅作
+    // IDE/依赖参考，不声明未使用的 Compose 依赖防误导
     implementation("com.wireguard.android:tunnel:1.0.20250531")
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.annotation:annotation:1.9.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

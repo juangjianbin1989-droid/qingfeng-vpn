@@ -13,10 +13,20 @@ object SpeedMath {
         else -> "%.0f Mbps".format(v)
     }
     /** 按延迟排序：有延迟的在前升序，测不到的在后 */
+    /** 延迟新鲜度：10 分钟内测的才算数，过期延迟不参与优选（latencyAt=0 为旧数据，
+     *  视为过期需重测；HY2/TUIC 等 UDP 节点 TCP 测不到时靠连接成功回填） */
+    const val LATENCY_FRESH_MS = 600_000L
+    fun freshLatency(n: NodeConfig, now: Long = System.currentTimeMillis()): Long =
+        // latencyAt=0 为旧版本数据（无时间戳）宽限视为新鲜，测过一次后有戳
+        if (n.latencyMs >= 0 && (n.latencyAt == 0L ||
+                now - n.latencyAt in 0..LATENCY_FRESH_MS))
+            n.latencyMs else -1
     fun sortByLatency(nodes: List<NodeConfig>): List<NodeConfig> =
-        nodes.sortedWith(compareBy({ if (it.latencyMs < 0) Long.MAX_VALUE else it.latencyMs }, { it.name }))
+        nodes.sortedWith(compareBy(
+            { val f = freshLatency(it); if (f < 0) Long.MAX_VALUE else f },
+            { it.name }))
     fun fastest(nodes: List<NodeConfig>): NodeConfig? =
-        nodes.filter { it.latencyMs >= 0 }.minByOrNull { it.latencyMs }
+        nodes.filter { freshLatency(it) >= 0 }.minByOrNull { freshLatency(it) }
     fun latencyLabel(ms: Long): String = if (ms < 0) "超时" else "${ms}ms"
 }
 
@@ -110,7 +120,7 @@ object Socks5 {
         stream.soTimeout = timeoutMs
         val out = stream.getOutputStream()
         out.write(("GET $path HTTP/1.1\r\nHost: $host\r\n" +
-            "User-Agent: QingFengVPN/3.1\r\nConnection: close\r\n\r\n")
+            "User-Agent: " + AppVersion.UA + "\r\nConnection: close\r\n\r\n")
             .toByteArray(Charsets.UTF_8)); out.flush()
         val ins = java.io.BufferedInputStream(stream.getInputStream())
         fun readLine(): String {

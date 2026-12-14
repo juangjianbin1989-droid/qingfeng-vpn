@@ -7,6 +7,10 @@ BT=$SDK/build-tools/35.0.0
 DEPS=$HOME/workspace/tools/android/deps
 KOTLINC=$HOME/workspace/tools/android/kotlinc/bin/kotlinc
 cd $HOME/workspace/vpn-app
+# 版本号单点：CoreRuntime.kt AppVersion
+VERSION_NAME=$(grep -o 'const val NAME = "[^"]*"' app/src/main/java/com/jianbin/vpn/CoreRuntime.kt | cut -d'"' -f2)
+VERSION_CODE=$(grep -o 'const val CODE = [0-9]*' app/src/main/java/com/jianbin/vpn/CoreRuntime.kt | grep -o '[0-9]*')
+echo "版本 v$VERSION_NAME ($VERSION_CODE)"
 rm -rf build && mkdir -p build/classes build/dex build/apk/lib
 # extract tunnel aar
 mkdir -p build/tunnel && cd build/tunnel && unzip -qo $DEPS/tunnel-1.0.20250531.aar && cd ../..
@@ -15,7 +19,7 @@ mkdir -p build/libbox && cd build/libbox && unzip -qo $DEPS/libbox-1.14.9-lx.56.
 # Seq 静态初始化只 loadLibrary 一个 native 库，另一个核心的 JNI 永不注册、起不来（v2.4 真机故障根因）。
 # resources + manifest
 $BT/aapt2 compile --dir app/src/main/res -o build/res.zip
-$BT/aapt2 link -o build/apk/base.apk -I $SDK/platforms/android-34/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 --version-code 33 --version-name 3.3 build/res.zip
+$BT/aapt2 link -o build/apk/base.apk -I $SDK/platforms/android-34/android.jar --manifest app/src/main/AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 --version-code $VERSION_CODE --version-name $VERSION_NAME build/res.zip
 # compile kotlin
 $KOTLINC -cp $SDK/platforms/android-34/android.jar:build/tunnel/classes.jar:build/libbox/classes.jar:$DEPS/kotlin-stdlib-2.0.20.jar:$DEPS/annotation-1.9.1.jar:$DEPS/zxing-core-3.5.3.jar -d build/classes app/src/main/java/com/jianbin/vpn/*.kt
 # dex
@@ -51,6 +55,10 @@ z = zipfile.ZipFile('QingFengVPN-debug.apk')
 names = z.namelist()
 assert not any('libgojni' in n for n in names), 'libgojni (Xray) must not be packaged: gomobile go.Seq conflict'
 assert any(n.endswith('libbox.so') for n in names), 'libbox.so missing'
+for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'):
+    for so in ('libwg-go.so', 'libwg.so', 'libwg-quick.so'):
+        assert f'lib/{abi}/{so}' in names, f'tunnel {abi}/{so} missing'
+print('tunnel so (4 ABI x 3) OK')
 assert 'assets/rulesets/geosite-cn.srs' in names and 'assets/rulesets/geoip-cn.srs' in names, 'local rule sets missing'
 print('single-core (sing-box) packaging OK')
 PYEOF

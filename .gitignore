@@ -8,3 +8,4 @@ local.properties
 MainActivity-compose.kt.bak
 screenshots/
 .gradle/
+.scratch/

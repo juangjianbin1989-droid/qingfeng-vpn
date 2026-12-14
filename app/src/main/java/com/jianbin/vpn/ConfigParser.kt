@@ -14,6 +14,7 @@ data class NodeConfig(
     var speedMbps: Double = 0.0,
     var protocol: String = "wireguard",
     var source: String = "", // subscription/manual, independent of display group
+    var latencyAt: Long = 0 // 延迟测量时间戳，过期不参与优选
 )
 
 object ConfigParser {
@@ -30,8 +31,12 @@ object ConfigParser {
         if (text.isEmpty()) return emptyList()
         if (!text.contains("[Interface]")) {
             val proxies = ProtocolParser.parseSubscription(text)
-            if (proxies.isNotEmpty()) return proxies.mapIndexed { i, pn ->
-                NodeConfig("x${System.nanoTime()}_$i", pn.name, "${pn.server}:${pn.port}", pn.toJson(), protocol = pn.protocol)
+            if (proxies.isNotEmpty()) {
+                val nodes = proxies.mapIndexed { i, pn ->
+                    NodeConfig("x${System.nanoTime()}_$i", pn.name,
+                        "${pn.server}:${pn.port}", pn.toJson(), protocol = pn.protocol)
+                }
+                return applyUnsupportedMarkers(text, nodes)
             }
         }
         if (!text.contains("[Interface]")) {
@@ -59,7 +64,31 @@ object ConfigParser {
             .filter { it.contains("://") }.joinToString("\n"))
             .mapIndexed { i, pn -> NodeConfig("x${System.nanoTime()}_m$i", pn.name,
                 "${pn.server}:${pn.port}", pn.toJson(), protocol = pn.protocol) }
-        return wg + links
+        return applyUnsupportedMarkers(text, wg + links)
+    }
+
+    /** 备份头 #QINGFENG-UNSUPPORTED <b64> 标记贴回其后第一个同名/顺序节点 */
+    private fun applyUnsupportedMarkers(
+        text: String, nodes: List<NodeConfig>
+    ): List<NodeConfig> {
+        val reasons = text.lines().mapNotNull { line ->
+            val t = line.trim()
+            if (!t.startsWith("#QINGFENG-UNSUPPORTED ")) null
+            else runCatching {
+                String(Base64.getMimeDecoder().decode(
+                    t.removePrefix("#QINGFENG-UNSUPPORTED ").trim()))
+            }.getOrNull()
+        }
+        if (reasons.isEmpty()) return nodes
+        var idx = 0
+        return nodes.map { n ->
+            val pn = if (n.protocol == "wireguard") null
+                else proxyNodeFromJson(n.configText)
+            if (pn != null && pn.extraUnsupported.isBlank() && idx < reasons.size) {
+                val reason = reasons[idx++]
+                n.copy(configText = pn.copy(extraUnsupported = reason).toJson())
+            } else n
+        }
     }
 
     fun parseOne(block: String, index: Int = 0): NodeConfig? {

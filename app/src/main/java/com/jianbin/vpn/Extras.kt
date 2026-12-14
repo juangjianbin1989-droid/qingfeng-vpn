@@ -12,11 +12,18 @@ import android.widget.RemoteViews
 
 /** 磁贴/小组件状态（审查#12）：不能只看 connectedFlag 残留值，
  *  sing-box 连接须核心心跳新鲜才算已连接；WireGuard 无心跳文件看 flag+协议 */
+private const val WG_HEARTBEAT_FRESH_MS = 120_000L
+
 internal fun externalConnected(context: Context): Boolean {
     val prefs = context.getSharedPreferences("vpn", Context.MODE_PRIVATE)
     if (!prefs.getBoolean("connectedFlag", false)) return false
     return when (prefs.getString("connectedProtocol", null)) {
-        "wireguard" -> true
+        // WireGuard 结合主进程 ticker 心跳（wgHeartbeatAt）：主进程被杀后
+        // 心跳停，磁贴不再假报已连接；无心跳记录的旧数据保持原行为
+        "wireguard" -> {
+            val hb = prefs.getLong("wgHeartbeatAt", 0)
+            hb == 0L || System.currentTimeMillis() - hb in 0..WG_HEARTBEAT_FRESH_MS
+        }
         null -> true // 旧版本无协议记录，保持原行为
         else -> CoreState.read(context)?.isAlive() == true
     }

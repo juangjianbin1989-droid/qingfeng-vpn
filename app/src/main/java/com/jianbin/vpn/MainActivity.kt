@@ -116,6 +116,21 @@ class MainActivity : Activity() {
     @Volatile private var mixedUser = ""
     @Volatile private var mixedPassword = ""
     private val wgLock = Any()
+    private val nodesLock = Any()
+    @Volatile private var probing = false
+    private var probeFailCount = 0
+    private var lastProbeAt = 0L
+    private var reconnectAttempts = 0
+    private var pendingRx = 0L; private var pendingTx = 0L
+    private var lastTrafficFlush = 0L
+    private companion object {
+        const val PROBE_INTERVAL_MS = 60_000L
+        const val WG_HANDSHAKE_MAX_AGE_MS = 180_000L
+        const val TRAFFIC_FLUSH_MS = 10_000L
+        const val TICK_SLOW_MS = 5000L
+        const val RECONNECT_MAX_DELAY_SEC = 60L
+        const val STARTING_FRESH_MS = 50_000L
+    }
     private var scrollView: ScrollView? = null
     private var draftConfig = ""
     private var draftSubUrl: String? = null
@@ -147,15 +162,13 @@ class MainActivity : Activity() {
                 syncExternalState(); render()
                 if (was && !connected && !manualDisconnect && !disconnecting &&
                     prefs.getBoolean("killSwitch", false) && !connecting) {
-                    LogStore.add("断线重连：WireGuard隧道断开，立即重连")
-                    toast("连接断开，正在重连")
-                    doConnect()
+                    scheduleReconnect("WireGuard隧道断开")
                 }
             }
         }
     }
     private val ticker = object : Runnable {
-        @Suppress("LongMethod")
+        @Suppress("LongMethod", "ComplexCondition", "CyclomaticComplexMethod")
         override fun run() {
             // 断开未确认后的持续对账：真实状态仍运行则恢复已连接显示（可再次断开），
             // 已停止则解除未确认标记；不能清掉 connected 后就假装断开成功
@@ -176,18 +189,33 @@ class MainActivity : Activity() {
             }
             // 真实状态对账：核心死亡/授权收回后界面不能假装已连接
             // （manualDisconnect 不再阻断对账，只用 disconnecting 覆盖停止进行中窗口）
+            // 孤儿核心：界面未连接但核心仍存活（进程重建/状态丢失），
+            // 恢复已连接显示供用户断开，不假装没在跑
+            val orphanCore = !connected && !connecting && !disconnecting &&
+                CoreState.read(this@MainActivity)?.isAlive() == true
+            if (orphanCore) {
+                connected = true; disconnectUnconfirmed = true
+                LogStore.add("对账：发现核心仍在运行（孤儿会话），恢复已连接状态，可点断开")
+                toast("核心仍在运行，已恢复状态，可点断开")
+                syncExternalState(); render()
+            }
             if (connected && !connecting && !disconnecting && !disconnectUnconfirmed &&
                 connectedNodeId != null) {
                 val proto = nodes.firstOrNull { it.id == connectedNodeId }?.protocol
-                val alive = if (proto == "wireguard")
-                    runCatching { backend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
-                else CoreState.read(this@MainActivity)?.isAlive() == true
+                // proto=null（节点已被删/订阅冲掉）：两边都查，不误判死亡
+                val alive = when (proto) {
+                    "wireguard" -> runCatching {
+                        backend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
+                    null -> runCatching {
+                        backend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false) ||
+                        CoreState.read(this@MainActivity)?.isAlive() == true
+                    else -> CoreState.read(this@MainActivity)?.isAlive() == true
+                }
                 if (!alive) {
                     if (!manualDisconnect && prefs.getBoolean("killSwitch", false)) {
-                        LogStore.add("断线重连：隧道断开，立即重连")
-                        toast("连接断开，正在重连")
                         connected = false; connectedNodeId = null
-                        syncExternalState(); doConnect()
+                        syncExternalState()
+                        scheduleReconnect("隧道断开")
                     } else {
                         LogStore.add("隧道已断开（核心停止或授权被收回）")
                         toast("连接已断开")
@@ -223,8 +251,54 @@ class MainActivity : Activity() {
                 while (rateSamples.size > 60) rateSamples.removeAt(0)
                 peakDown = maxOf(peakDown, downRate); peakUp = maxOf(peakUp, upRate)
             }
+            // 运行期探活：60 秒一次。sing-box 经 mixed 入口探测，
+            // 连续 2 次失败故障转移；WireGuard 看握手年龄判死
+            if (connected && !connecting && !disconnecting && !probing &&
+                System.currentTimeMillis() - lastProbeAt > PROBE_INTERVAL_MS) {
+                lastProbeAt = System.currentTimeMillis()
+                val probeNode = nodes.firstOrNull { it.id == connectedNodeId }
+                if (probeNode != null) {
+                    probing = true
+                    val myAttempt = attemptId
+                    thread {
+                        val ok = if (probeNode.protocol == "wireguard") {
+                            val hs = runCatching {
+                                val st = backend.getStatistics(tunnel)
+                                st.peers().maxOfOrNull { peer ->
+                                    st.peer(peer)?.latestHandshakeEpochMillis() ?: 0L
+                                } ?: 0L
+                            }.getOrDefault(0L)
+                            // 握手超过 180 秒未更新且连接已超 180 秒判死
+                            hs > 0 && System.currentTimeMillis() - hs < WG_HANDSHAKE_MAX_AGE_MS ||
+                                System.currentTimeMillis() - since < WG_HANDSHAKE_MAX_AGE_MS
+                        } else probeProxy()
+                        runOnUiThread {
+                            probing = false
+                            if (myAttempt != attemptId || !connected ||
+                                manualDisconnect || disconnecting) return@runOnUiThread
+                            if (ok) probeFailCount = 0 else {
+                                probeFailCount++
+                                LogStore.add("运行期探活失败（第${probeFailCount}次）")
+                                if (probeFailCount >= 2) {
+                                    probeFailCount = 0
+                                    connected = false
+                                    failoverOrStop(probeNode, emptySet(),
+                                        myAttempt, "运行期探活连续失败")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (connected &&
+                nodes.firstOrNull { it.id == connectedNodeId }?.protocol == "wireguard")
+                prefs.edit().putLong("wgHeartbeatAt",
+                    System.currentTimeMillis()).apply()
+            if (System.currentTimeMillis() - lastTrafficFlush > TRAFFIC_FLUSH_MS)
+                flushTraffic()
             if (tab == 0 && connected) updateHomeLive()
-            handler.postDelayed(this, 1000)
+            // 后台/非首页降频：首页连接中 1 秒，其余 5 秒
+            handler.postDelayed(this, if (connected && tab == 0) 1000 else TICK_SLOW_MS)
         }
     }
 
@@ -306,9 +380,29 @@ class MainActivity : Activity() {
         if (connectOnly && action == ControlAuth.ACTION_CONNECT)
             handler.postDelayed({ if (!connected && !connecting && !disconnecting) toggle() }, delay)
         if (disconnect && action == ControlAuth.ACTION_DISCONNECT)
-            handler.postDelayed({ if (connected || connecting) disconnect() }, delay)
+            handler.postDelayed({
+                if (disconnecting) manualDisconnect = true
+                else if (connected || connecting) disconnect()
+            }, delay)
     }
-    override fun onDestroy() { handler.removeCallbacks(ticker); super.onDestroy() }
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        flushTraffic()
+        super.onDestroy()
+    }
+
+    /** 断线重连退避：1/2/4/8…上限60秒；自动重连不弹 VPN 授权框 */
+    private fun scheduleReconnect(reason: String) {
+        if (manualDisconnect || disconnecting || connecting) return
+        val delaySec = minOf(RECONNECT_MAX_DELAY_SEC, 1L shl minOf(reconnectAttempts, 6))
+        reconnectAttempts++
+        LogStore.add("断线重连：$reason，${delaySec}秒后重试（第${reconnectAttempts}次）")
+        toast("连接断开，${delaySec}秒后重连")
+        handler.postDelayed({
+            val idle = !connected && !connecting && !disconnecting
+            if (!manualDisconnect && idle) doConnect(auto = true)
+        }, delaySec * 1000)
+    }
 
     private fun buildRoot() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
@@ -332,11 +426,16 @@ class MainActivity : Activity() {
 
     // ---------- 存储 ----------
     private fun saveNodes() {
+        // 快照+锁：测速线程改 latency 与主线程增删节点并发时不写坏/不丢
+        val snapshot = synchronized(nodesLock) { nodes.toList() to selectedId }
         val arr = JSONArray()
-        nodes.forEach { n -> arr.put(JSONObject().put("id", n.id).put("name", n.name).put("endpoint", n.endpoint)
+        snapshot.first.forEach { n -> arr.put(JSONObject()
+            .put("id", n.id).put("name", n.name).put("endpoint", n.endpoint)
             .put("config", n.configText).put("group", n.group).put("fav", n.favorite).put("remark", n.remark)
-            .put("latency", n.latencyMs).put("speed", n.speedMbps).put("protocol", n.protocol).put("source", n.source)) }
-        prefs.edit().putString("nodes", arr.toString()).putString("selected", selectedId).apply()
+            .put("latency", n.latencyMs).put("latencyAt", n.latencyAt)
+            .put("speed", n.speedMbps).put("protocol", n.protocol).put("source", n.source)) }
+        prefs.edit().putString("nodes", arr.toString())
+            .putString("selected", snapshot.second).apply()
     }
     private fun loadNodes(): List<NodeConfig> {
         val raw = prefs.getString("nodes", null) ?: return emptyList()
@@ -352,7 +451,8 @@ class MainActivity : Activity() {
                 NodeConfig(o.getString("id"), o.getString("name"), o.getString("endpoint"), o.getString("config"),
                     o.optLong("latency", -1), o.optString("group", "默认分组"), o.optBoolean("fav"),
                     o.optString("remark"), o.optDouble("speed", 0.0),
-                    o.optString("protocol", "wireguard"), o.optString("source", ""))
+                    o.optString("protocol", "wireguard"), o.optString("source", ""),
+                    o.optLong("latencyAt", 0))
             }.getOrNull()
         }
     }
@@ -372,6 +472,16 @@ class MainActivity : Activity() {
 
     private fun addTraffic(dr: Long, dt: Long) {
         if (dr < 0 || dt < 0 || (dr == 0L && dt == 0L)) return
+        // 先攒内存，10 秒定期落盘（ticker 每秒写 prefs 太频繁）
+        pendingRx += dr; pendingTx += dt
+        if (System.currentTimeMillis() - lastTrafficFlush < TRAFFIC_FLUSH_MS) return
+        flushTraffic()
+    }
+    private fun flushTraffic() {
+        val dr = pendingRx; val dt = pendingTx
+        pendingRx = 0; pendingTx = 0
+        lastTrafficFlush = System.currentTimeMillis()
+        if (dr == 0L && dt == 0L) return
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
         val e = prefs.edit()
         val sameDay = prefs.getString("trafficDay", "") == today
@@ -707,7 +817,10 @@ class MainActivity : Activity() {
         }, 27f, ink, true)
         stCol.addView(durationTv)
         stCol.addView(tv(when {
-            connected -> "运行中 · ${nodes.firstOrNull { it.id == connectedNodeId }?.name ?: selected()?.name ?: ""} · ${mode().label}"
+            connected -> "运行中 · " +
+                (nodes.firstOrNull { it.id == connectedNodeId }?.name
+                    ?: selected()?.name ?: "") +
+                " · ${mode().label} · 节点出站已验证，TUN流量以实际浏览为准"
             connecting -> "正在建立隧道…"
             mode() == ProxyMode.DIRECT -> "不走代理，点电源也不会加密"
             else -> "已停止 · ${nodes.size} 个节点 · ${mode().label}"
@@ -808,7 +921,8 @@ class MainActivity : Activity() {
                     netRefreshing -> toast("正在测延迟，稍等一下")
                     n == null -> { toast("暂无节点，先去「导入」添加") }
                     else -> { netRefreshing = true; toast("正在测延迟…")
-                        thread { n.latencyMs = pingNode(n); saveNodes()
+                        thread { n.latencyMs = pingNode(n)
+                            n.latencyAt = System.currentTimeMillis(); saveNodes()
                             runOnUiThread { netRefreshing = false; toast(if (n.latencyMs >= 0) "${n.name} 延迟 ${n.latencyMs} ms" else "测不到延迟，节点可能不通"); render() } } }
                 }
             }
@@ -898,8 +1012,10 @@ class MainActivity : Activity() {
         return ip to gw
     }
 
-    private fun setMode(m: ProxyMode) {
+    @Suppress("ReturnCount")
+private fun setMode(m: ProxyMode) {
         if (disconnecting) { toast("正在断开，稍后再切换模式"); return }
+        if (connecting) { toast("连接中不能切模式，先取消连接或等连上再切"); return }
         if (mode() == m) return
         prefs.edit().putString("mode", m.name).apply()
         LogStore.add("切换模式：${m.label}")
@@ -916,7 +1032,10 @@ class MainActivity : Activity() {
     // ---------- 连接 ----------
     private fun toggle() {
         // 断开进行中拒绝叠加新连接（审查#2）：旧断开线程会误杀新核心
-        if (disconnecting) { toast("正在断开，稍后再连接"); return }
+        if (disconnecting) {
+            manualDisconnect = true
+            toast("正在断开，已记录断开意图，不会自动重连"); return
+        }
         if (connecting) { toast("正在取消连接…"); disconnect(); return }
         if (connected) { disconnect(); return }
         if (mode() == ProxyMode.DIRECT) { toast("直连模式不走代理；要加密先切到规则或全局模式"); return }
@@ -928,7 +1047,8 @@ class MainActivity : Activity() {
         val prep = VpnService.prepare(this)
         if (prep != null) startActivityForResult(prep, 1001) else doConnect()
     }
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    @Suppress("CyclomaticComplexMethod")
+override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
             1001 -> if (resultCode == RESULT_OK) doConnect() else { LogStore.add("用户未授权 VPN"); toast("需要授权 VPN 权限才能连接") }
@@ -951,13 +1071,13 @@ class MainActivity : Activity() {
                         bmp.recycle()
                         decoded
                     }.getOrNull()
+                    val parsed = if (text.isNullOrBlank()) null
+                        else ConfigParser.parseAll(text)
                     runOnUiThread {
-                        if (text.isNullOrBlank()) toast("没识别到二维码，换一张清晰的图试试")
-                        else {
-                            val (list, groups) = ConfigParser.parseAll(text)
-                            if (list.isEmpty()) toast("二维码里不是节点配置/链接")
-                            else { restoreBackupMeta(text); addNodes(list, "扫码导入", groups = groups) }
-                        }
+                        if (text.isNullOrBlank() || parsed == null)
+                            toast("没识别到二维码，换一张清晰的图试试")
+                        else if (parsed.first.isEmpty()) toast("二维码里不是节点配置/链接")
+                        else importWithConfirm(text, parsed.first, parsed.second, "扫码导入")
                     }
                 }
             }
@@ -966,12 +1086,16 @@ class MainActivity : Activity() {
     private fun stopAllCores() {
         // 后台时 startService 会被系统拒绝导致停不掉：停止指令也走前台服务通道，
         // SingBoxService 收到 ACTION_STOP 会先前台化再停
+        val stopIntent = Intent(this, SingBoxService::class.java)
+            .setAction(SingBoxService.ACTION_STOP)
         runCatching {
-            val stopIntent = Intent(this, SingBoxService::class.java)
-                .setAction(SingBoxService.ACTION_STOP)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(stopIntent)
             else startService(stopIntent)
-        }.onFailure { LogStore.add("停止sing-box服务失败：${it.message}") }
+        }.onFailure {
+            LogStore.add("前台通道停止失败，改 stopService 兜底：${it.message}")
+            runCatching { stopService(stopIntent) }
+                .onFailure { e -> LogStore.add("stopService 兜底也失败：${e.message}") }
+        }
         synchronized(wgLock) {
             wgUpAllowedAttempt = -1
             runCatching { backend.setState(tunnel, Tunnel.State.DOWN, null) }
@@ -983,8 +1107,12 @@ class MainActivity : Activity() {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val wgUp = runCatching { backend.getState(tunnel) == Tunnel.State.UP }.getOrDefault(false)
-            val coreUp = CoreState.read(this)?.isAlive() == true
-            if (!wgUp && !coreUp) return true
+            val st = CoreState.read(this)
+            // starting/stopping 不算已停；running 心跳新鲜算活
+            val coreBusy = st != null && (st.isAlive() ||
+                (st.isStarting && System.currentTimeMillis() - st.ts < STARTING_FRESH_MS) ||
+                st.step == "stopping")
+            if (!wgUp && !coreBusy) return true
             Thread.sleep(200)
         }
         return false
@@ -1029,8 +1157,9 @@ class MainActivity : Activity() {
         }
     }
     private fun disconnect() {
-        if (disconnecting) return // 已在断开中，不叠加第二次
+        if (disconnecting) { manualDisconnect = true; return }
         manualDisconnect = true
+        flushTraffic()
         val myAttempt = ++attemptId // 作废进行中的连接轮询/线程结果
         mixedPassword = "" // 本会话 mixed 凭据作废
         val name = nodes.firstOrNull { it.id == connectedNodeId }?.name ?: selected()?.name ?: ""
@@ -1085,13 +1214,25 @@ class MainActivity : Activity() {
             }
         }
     }
-    private fun doConnect(attemptNode: NodeConfig? = null, tried: Set<String> = emptySet()) {
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+private fun doConnect(attemptNode: NodeConfig? = null,
+                          tried: Set<String> = emptySet(), auto: Boolean = false) {
         if (disconnecting) { toast("正在断开，稍后再连接"); return }
         if (mode() == ProxyMode.DIRECT) { toast("直连模式不走代理"); return }
+        if (prefs.getString("perAppMode", "exclude") == "include" &&
+            (prefs.getStringSet("includedApps", emptySet()) ?: emptySet()).isEmpty()) {
+            toast("分应用是「只走VPN」模式但还没选应用，先去设置里选")
+            return
+        }
         if (VpnService.prepare(this) != null) {
             LogStore.add("VPN授权未授予，无法连接")
-            toast("需要先授权 VPN 权限")
-            startActivityForResult(VpnService.prepare(this), 1001)
+            if (auto) {
+                // 自动重连不自动弹授权框（后台弹窗会被系统拦/打扰）
+                toast("VPN授权已失效，请打开清风手动连接")
+            } else {
+                toast("需要先授权 VPN 权限")
+                startActivityForResult(VpnService.prepare(this), 1001)
+            }
             return
         }
         manualDisconnect = false
@@ -1117,7 +1258,10 @@ class MainActivity : Activity() {
                     ipv6 = prefs.getBoolean("ipv6", false),
                     dns = dnsValue(),
                     excludedApps = prefs.getStringSet("excludedApps", emptySet()) ?: emptySet(),
-                    directIps = directIps
+                    directIps = directIps,
+                    includedApps = if (prefs.getString("perAppMode", "exclude") == "include")
+                        prefs.getStringSet("includedApps", emptySet()) ?: emptySet()
+                    else emptySet()
                 )
                 val config = Config.parse(BufferedReader(StringReader(text)))
                 // 握手新鲜度基准：上一轮连接的旧握手时间不能冒充本轮握手
@@ -1162,6 +1306,11 @@ class MainActivity : Activity() {
                     when {
                         state == Tunnel.State.UP && handshake -> {
                             connected = true
+                            reconnectAttempts = 0; probeFailCount = 0
+                            lastProbeAt = System.currentTimeMillis()
+                            node.latencyMs = (System.currentTimeMillis() - connectStart)
+                                .coerceAtLeast(1)
+                            node.latencyAt = System.currentTimeMillis()
                             since = System.currentTimeMillis(); rx = 0; tx = 0; lastRx = 0; lastTx = 0
                             rateSamples.clear(); peakDown = 0; peakUp = 0
                             selectedId = node.id; connectedNodeId = node.id; saveNodes()
@@ -1255,8 +1404,15 @@ class MainActivity : Activity() {
         val intent = Intent(this, SingBoxService::class.java)
             .putExtra("config", config)
             .putExtra("clientSession", clientSession)
+            // include 模式不带排除集：旧排除列表会把所选应用过滤掉
             .putStringArrayListExtra("excludedApps",
-                ArrayList(prefs.getStringSet("excludedApps", emptySet()) ?: emptySet()))
+                ArrayList(if (prefs.getString("perAppMode", "exclude") == "include")
+                    emptySet() else prefs.getStringSet("excludedApps", emptySet())
+                    ?: emptySet()))
+            .putStringArrayListExtra("includedApps",
+                ArrayList(if (prefs.getString("perAppMode", "exclude") == "include")
+                    prefs.getStringSet("includedApps", emptySet()) ?: emptySet()
+                else emptySet()))
         val startTs = System.currentTimeMillis()
         CoreState.write(this, false, step = "starting", session = clientSession)
         LogStore.add("启动核心连接 ${node.name}（${node.protocol.uppercase()}·${mode().label}）")
@@ -1280,14 +1436,22 @@ class MainActivity : Activity() {
             when {
                 mine && st!!.running -> {
                     // 核心启动≠节点可用：经本地SOCKS入口做真实出站探测
-                    LogStore.add("核心已启动，正在验证节点出站…")
+                    LogStore.add("核心已启动，正在验证节点出站（节点通≠TUN通，浏览为准）…")
                     thread {
+                        val probeStart = System.currentTimeMillis()
                         val ok = probeProxy()
+                        val probeMs = System.currentTimeMillis() - probeStart
                         runOnUiThread {
                             if (myAttempt != attemptId) return@runOnUiThread
                             connecting = false
                             if (ok) {
                                 connected = true
+                                reconnectAttempts = 0; probeFailCount = 0
+                                lastProbeAt = System.currentTimeMillis()
+                                // HY2/TUIC 等 UDP 节点 TCP 测不到延迟，
+                                // 连接探测耗时回填参与优选
+                                node.latencyMs = probeMs.coerceAtLeast(1)
+                                node.latencyAt = System.currentTimeMillis()
                                 since = System.currentTimeMillis(); rx = 0; tx = 0; lastRx = 0; lastTx = 0
                                 rateSamples.clear(); peakDown = 0; peakUp = 0
                                 prefs.edit().putLong("connectSince", since).apply()
@@ -1458,7 +1622,7 @@ class MainActivity : Activity() {
                 background = pressable(rounded(if (sel) selBg else cardBg, 20, if (sel) blue else hairline), 20)
                 layoutParams = LinearLayout.LayoutParams(dp(168), -2).apply { rightMargin = dp(10); bottomMargin = dp(12) }
                 setOnClickListener {
-                    if (connected) toast("已连接时不能换策略组，先断开")
+                    if (connected || connecting) toast("已连接/连接中不能换策略组，先断开")
                     else {
                         prefs.edit().putString("selectedGroup", g.name).apply()
                         toast("策略组：${g.name}（${g.type.desc}）"); render()
@@ -1513,12 +1677,16 @@ class MainActivity : Activity() {
             c.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
             val latColor = when { n.latencyMs in 0..119 -> green; n.latencyMs in 120..300 -> amber; n.latencyMs > 300 -> red; else -> faint }
             c.addView(tv(when {
-                n.latencyMs >= 0 -> "${n.latencyMs} ms"
-                n.protocol == "wireguard" -> "UDP"
+                SpeedMath.freshLatency(n) >= 0 -> "${n.latencyMs} ms"
+                n.latencyMs >= 0 -> "过期"
+                n.protocol in listOf("wireguard", "hysteria2", "tuic") -> "UDP"
                 else -> "—"
             }, 15f, latColor, true))
             c.addView(IconView("chevR", faint, 18).apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) } })
-            c.setOnClickListener { if (!connected) { selectedId = n.id; saveNodes(); render() } else toast("已连接时不能换节点，先断开") }
+            c.setOnClickListener {
+                if (!connected && !connecting) { selectedId = n.id; saveNodes(); render() }
+                else toast("已连接/连接中不能换节点，先断开")
+            }
             c.setOnLongClickListener { nodeMenu(n); true }
             content.addView(c)
         }
@@ -1537,13 +1705,18 @@ class MainActivity : Activity() {
                         val pool = Executors.newFixedThreadPool(8)
                         val latch = java.util.concurrent.CountDownLatch(members.size)
                         members.forEach { n -> pool.execute {
-                            try { n.latencyMs = pingNode(n) } catch (t: Throwable) { n.latencyMs = -1 }
-                            finally { latch.countDown() } } }
+                            try { n.latencyMs = pingNode(n) }
+                            catch (t: Throwable) { n.latencyMs = -1 }
+                            n.latencyAt = System.currentTimeMillis()
+                            latch.countDown() } }
                         thread { latch.await(); pool.shutdown(); saveNodes()
                             runOnUiThread { LogStore.add("策略组 ${g.name} 测速完成"); render() } }
                     }
                 }
                 1 -> {
+                    if (connected || connecting) {
+                        toast("已连接/连接中不能删策略组，先断开"); return@setItems
+                    }
                     val gs = customGroups(); gs.removeAll { it.name == g.name }; saveGroups(gs)
                     if (prefs.getString("selectedGroup", "") == g.name)
                         prefs.edit().putString("selectedGroup", "手动选择").apply()
@@ -1567,12 +1740,20 @@ class MainActivity : Activity() {
                 if (name.isEmpty() || name.contains("|") || name.contains(",")) { toast("组名不能为空且不能含 | 或逗号"); return@setPositiveButton }
                 if (allGroups().any { it.name == name }) { toast("已有同名策略组"); return@setPositiveButton }
                 val type = GroupType.values()[typeSpinner.selectedItemPosition]
-                val names = nodes.map { it.name }.toTypedArray()
+                val nameCounts = nodes.groupingBy { it.name }.eachCount()
+                val names = nodes.map {
+                    if ((nameCounts[it.name] ?: 0) > 1) "${it.name}（${it.endpoint}）"
+                    else it.name
+                }.toTypedArray()
                 val checked = BooleanArray(nodes.size) { true }
                 AlertDialog.Builder(this).setTitle("选择成员（$name）")
                     .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
                     .setPositiveButton("创建") { _, _ ->
-                        val members = nodes.filterIndexed { i, _ -> checked[i] }.map { it.name }
+                        val members = nodes.filterIndexed { i, _ -> checked[i] }
+                            .map {
+                                if ((nameCounts[it.name] ?: 0) > 1)
+                                    "${it.name}@${it.endpoint}" else it.name
+                            }
                         if (members.isEmpty()) { toast("至少选一个成员"); return@setPositiveButton }
                         val gs = customGroups(); gs.add(PolicyGroup(name, type, members)); saveGroups(gs)
                         prefs.edit().putString("selectedGroup", name).apply()
@@ -1580,7 +1761,8 @@ class MainActivity : Activity() {
                     }.setNegativeButton("取消", null).show()
             }.setNegativeButton("取消", null).show()
     }
-    private fun nodeMenu(n: NodeConfig) {
+    @Suppress("CyclomaticComplexMethod")
+private fun nodeMenu(n: NodeConfig) {
         val items = arrayOf(
             if (n.favorite) "取消收藏" else "收藏节点", "编辑备注", "设置分组", "单独测延迟", "删除节点")
         AlertDialog.Builder(this).setTitle(n.name).setItems(items) { _, which ->
@@ -1588,8 +1770,18 @@ class MainActivity : Activity() {
                 0 -> { n.favorite = !n.favorite; saveNodes(); render() }
                 1 -> textDialog("节点备注", n.remark) { n.remark = it; saveNodes(); render() }
                 2 -> textDialog("节点分组", n.group) { if (it.isNotBlank()) { n.group = it; saveNodes(); render() } }
-                3 -> thread { n.latencyMs = pingNode(n); saveNodes(); runOnUiThread { if (n.protocol == "wireguard") toast("WireGuard 是 UDP，测不了 TCP 延迟") ; render() } }
-                4 -> when { connected -> toast("已连接时不能删除"); testing || speedTesting -> toast("测速中不能删除，测完再删")
+                3 -> thread {
+                    n.latencyMs = pingNode(n); n.latencyAt = System.currentTimeMillis()
+                    saveNodes()
+                    runOnUiThread {
+                        if (n.protocol in listOf("wireguard", "hysteria2", "tuic"))
+                            toast("UDP 协议测不了 TCP 延迟，连接成功后自动回填")
+                        render()
+                    }
+                }
+                4 -> when {
+                    connected || connecting -> toast("已连接/连接中不能删除节点，先断开")
+                    testing || speedTesting -> toast("测速中不能删除，测完再删")
                     else -> { nodes.remove(n); if (selectedId == n.id) selectedId = nodes.firstOrNull()?.id; saveNodes(); LogStore.add("删除节点 ${n.name}"); render() } }
             }
         }.show()
@@ -1602,7 +1794,9 @@ class MainActivity : Activity() {
     }
 
     private fun pingNode(n: NodeConfig): Long =
-        if (n.protocol == "wireguard") -1 else ping(n.endpoint)
+        // UDP 协议 TCP connect 测不准/永远超时，明确跳过靠连接回填
+        if (n.protocol in listOf("wireguard", "hysteria2", "tuic")) -1
+        else ping(n.endpoint)
 
     private fun ping(endpoint: String): Long {
         val hp = ConfigParser.endpointHostPort(endpoint) ?: return -1
@@ -1619,11 +1813,19 @@ class MainActivity : Activity() {
         val snapshot = nodes.toList()
         val pool = Executors.newFixedThreadPool(8)
         val latch = java.util.concurrent.CountDownLatch(snapshot.size)
+        val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
         snapshot.forEach { n -> pool.execute {
-            try { n.latencyMs = pingNode(n) } catch (t: Throwable) { n.latencyMs = -1 }
-            finally { latch.countDown() } } }
+            val ms = try { pingNode(n) } catch (t: Throwable) { -1L }
+            results[n.id] = ms
+            latch.countDown() } }
         thread {
-            latch.await(); pool.shutdown(); saveNodes()
+            latch.await(); pool.shutdown()
+            // 只回填仍存在的节点（测速期间被删/订阅替换的不复活）
+            synchronized(nodesLock) {
+                nodes.forEach { n -> results[n.id]?.let {
+                    n.latencyMs = it; n.latencyAt = System.currentTimeMillis() } }
+            }
+            saveNodes()
             runOnUiThread { testing = false; LogStore.add("批量测延迟完成"); render() }
         }
     }
@@ -1632,8 +1834,11 @@ class MainActivity : Activity() {
         val usable = nodes.filter { n -> n.protocol == "wireguard" ||
             proxyNodeFromJson(n.configText)?.unsupportedReason() == null }
         val best = SpeedMath.fastest(usable)
-        if (best == null) { toast("没有测到延迟的节点：先批量测延迟（WireGuard 是 UDP 测不了）"); return }
-        if (connected) { toast("已连接时不能换节点，先断开"); return }
+        if (best == null) {
+            toast("没有新鲜延迟数据：先批量测延迟（UDP节点连接成功后回填，过期需重测）")
+            return
+        }
+        if (connected || connecting) { toast("已连接/连接中不能换节点，先断开"); return }
         selectedId = best.id; saveNodes(); render()
         toast("已选最快：${best.name}（${best.latencyMs}ms）")
     }
@@ -1649,6 +1854,7 @@ class MainActivity : Activity() {
             // 总时长上限 30 秒（审查#13）：慢速节点不能无限挂测速线程
             val httpsPort = 443
             val speedLimitMs = 30_000L
+            val speedByteCap = 12_000_000L
             val deadline = System.currentTimeMillis() + speedLimitMs
             fun checkAlive(): Boolean {
                 val alive = when {
@@ -1694,7 +1900,9 @@ class MainActivity : Activity() {
                                         val r = reader.read(buf, 0, minOf(buf.size, remain))
                                         if (r < 0) break
                                         total += r; remain -= r
+                                        if (total > speedByteCap) break
                                     }
+                                    if (total > speedByteCap) break
                                     reader.read(); reader.read() // CRLF
                                 }
                             } else {
@@ -1703,6 +1911,7 @@ class MainActivity : Activity() {
                                     socket.soTimeout = maxOf(1000,
                                         (deadline - System.currentTimeMillis()).toInt())
                                     val r = ins.read(buf); if (r < 0) break; total += r
+                                    if (total > speedByteCap) break
                                 }
                             }
                             if (total < 1_000_000) 0.0
@@ -1724,7 +1933,7 @@ class MainActivity : Activity() {
                     val conn = vpnNet.openConnection(url) as HttpURLConnection
                     try {
                         conn.connectTimeout = 8000; conn.readTimeout = 10000
-                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.3")
+                        conn.setRequestProperty("User-Agent", AppVersion.UA)
                     if (conn.responseCode !in 200..299) return@runCatching 0.0
                         val start = System.currentTimeMillis(); var total = 0L
                         conn.inputStream.use { ins ->
@@ -1732,6 +1941,7 @@ class MainActivity : Activity() {
                             while (true) {
                                 if (!checkAlive()) return@runCatching 0.0
                                 val r = ins.read(buf); if (r < 0) break; total += r
+                                if (total > speedByteCap) break
                             }
                         }
                         if (total < 1_000_000) 0.0
@@ -1801,6 +2011,10 @@ class MainActivity : Activity() {
         if (dot.isNotBlank()) c.addView(tv("加密DNS DoT：$dot", 13f, sub))
         val hosts = hostMappings()
         c.addView(tv("本地映射 ${hosts.size} 条 · 分流DNS ${if (prefs.getBoolean("dnsSplit", true)) "开" else "关"}", 13f, sub))
+        c.addView(tv("引导解析：只解析节点域名与加密DNS主机名；国内DNS走加密DoH引导，" +
+            "国外普通DNS为明文UDP引导（业务域名经代理加密查）。" +
+            "DoH/DoT可填IP字面量如 https://1.1.1.1/dns-query、[2606:4700:4700::1111]:853。",
+            12f, sub))
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END }
         btnRow.addView(chip("DNS 服务器") { dnsDialog() })
         btnRow.addView(chip("本地 DNS 映射") { hostsDialog() })
@@ -1867,7 +2081,9 @@ class MainActivity : Activity() {
         // 规则测试
         val testCard = whiteCard()
         testCard.addView(tv("规则测试", 17f, ink, true))
-        testCard.addView(tv("输入域名或IP，看它会走直连还是代理", 13f, sub)); testCard.addView(spacer(8))
+        testCard.addView(tv("输入域名或IP，看它会走直连还是代理" +
+            "（近似判定：内置精简国内集，非核心全量规则集，实际以连接后为准）", 13f, sub))
+        testCard.addView(spacer(8))
         val testInput = input("例如 baidu.com / youtube.com / 8.8.8.8").apply { setText(draftRuleTest); watch { draftRuleTest = it } }
         testCard.addView(testInput)
         val testResult = tv("", 15f, blue, true)
@@ -1875,7 +2091,7 @@ class MainActivity : Activity() {
             val t = testInput.text.toString().trim()
             if (t.isEmpty()) { toast("先输入域名或IP"); return@pillButton }
             val (action, why) = RuleEngine.decide(t, customRules())
-            testResult.text = "$t → ${action.label}（$why）"
+            testResult.text = "$t → ${action.label}（近似：$why）"
         })
         testCard.addView(testResult)
         content.addView(testCard)
@@ -1946,7 +2162,26 @@ class MainActivity : Activity() {
     }
 
     // ---------- 导入 ----------
-    private fun importTab() {
+    private fun subUrls(): List<String> {
+        val multi = (prefs.getString("subUrls", "") ?: "").lines()
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        if (multi.isNotEmpty()) return multi.distinct()
+        val single = prefs.getString("subUrl", "") ?: ""
+        return if (single.isBlank()) emptyList() else listOf(single)
+    }
+    private fun subSourceId(url: String): String =
+        "subscription:" + Integer.toHexString(url.hashCode())
+    private fun sensitiveClip(label: String, text: String): ClipData {
+        val clip = ClipData.newPlainText(label, text)
+        if (Build.VERSION.SDK_INT >= 33) {
+            val extras = android.os.PersistableBundle()
+            extras.putBoolean("android.content.extra.IS_SENSITIVE", true)
+            clip.description.extras = extras
+        }
+        return clip
+    }
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+private fun importTab() {
         val hero = gradCard(3)
         hero.addView(rowOf(
             LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
@@ -1961,19 +2196,36 @@ class MainActivity : Activity() {
         content.addView(cfgInput)
         content.addView(pillButton("导入粘贴的配置") {
             val rawText = cfgInput.text.toString()
-            val (list, groups) = ConfigParser.parseAll(rawText)
-            if (list.isEmpty()) toast("没识别到有效配置：WireGuard配置或 vless:// 等节点链接")
-            else {
-                restoreBackupMeta(rawText)
-                addNodes(list, "粘贴导入", groups = groups)
+            toast("正在解析…")
+            thread {
+                val (list, groups) = ConfigParser.parseAll(rawText)
+                runOnUiThread {
+                    if (list.isEmpty()) toast("没识别到有效配置：WireGuard配置或 vless:// 等节点链接")
+                    else importWithConfirm(rawText, list, groups, "粘贴导入")
+                }
             }
         })
-        val urlInput = input("订阅链接 https://…").apply { setText(draftSubUrl ?: prefs.getString("subUrl", "")); watch { draftSubUrl = it } }
+        val urlInput = input("订阅链接 https://…（多条每行一条）", true).apply {
+            setText(draftSubUrl ?: subUrls().joinToString("\n"))
+            watch { draftSubUrl = it }
+        }
         content.addView(urlInput)
+        // 订阅流量/到期展示（subscription-userinfo）
+        subUrls().forEachIndexed { i, url ->
+            val info = SubUserinfo.parse(
+                prefs.getString("subUserinfo_${subSourceId(url)}", null)
+                    ?: if (i == 0) prefs.getString("subUserinfo", null) else null)
+            if (info != null) content.addView(
+                tv("订阅${i + 1}：${info.label()}", 13f, sub))
+        }
         content.addView(pillButton("保存并从订阅导入") {
-            val url = urlInput.text.toString().trim()
-            if (!url.startsWith("http")) { toast("订阅链接要以 http 开头"); return@pillButton }
-            prefs.edit().putString("subUrl", url).apply()
+            val urls = urlInput.text.toString().lines()
+                .map { it.trim() }.filter { it.isNotEmpty() }
+            if (urls.isEmpty() || urls.any { !it.startsWith("http") }) {
+                toast("订阅链接要以 http 开头（多条每行一条）"); return@pillButton
+            }
+            prefs.edit().putString("subUrls", urls.joinToString("\n"))
+                .putString("subUrl", urls.first()).apply()
             updateSubscription(manual = true)
         })
         content.addView(pillButton("选二维码图片导入", primary = false) {
@@ -1990,31 +2242,95 @@ class MainActivity : Activity() {
                 nodes.joinToString("\n") { it.exportText() }
             val cm = getSystemService(ClipboardManager::class.java)
             if (cm == null) { toast("复制失败：剪贴板不可用"); return@pillButton }
-            cm.setPrimaryClip(ClipData.newPlainText("qingfeng-backup", text))
-            toast("已复制 ${nodes.size} 个节点配置，粘贴到安全的地方保存（内含私钥，别发给别人）")
+            cm.setPrimaryClip(sensitiveClip("qingfeng-backup", text))
+            toast("已复制 ${nodes.size} 个节点（备份含节点+规则+策略组，不含DNS/订阅链接/设置；内含私钥别发给别人）")
         })
         content.addView(tv("配置只保存在本机，不上传。导出备份含私钥，请妥善保管。", 11f, faint).apply { gravity = Gravity.CENTER })
     }
-    private fun restoreBackupMeta(rawText: String) {
-        val (rules, groups) = ConfigParser.parseBackupMeta(rawText)
-        if (rules.isNotEmpty()) { saveRules(rules); LogStore.add("备份恢复规则 ${rules.size} 条") }
-        if (groups.isNotEmpty()) {
-            val gs = customGroups()
-            groups.forEach { g -> gs.removeAll { it.name == g.name }; gs.add(g) }
-            saveGroups(gs); LogStore.add("备份恢复策略组 ${groups.size} 个")
+    /**
+     * 导入覆盖确认：备份头规则/组、Clash rules 会覆盖现有规则/组时
+     * 先弹确认明示条数/不支持条数，取消则只导入节点不动规则。
+     */
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "LongMethod")
+private fun importWithConfirm(rawText: String, list: List<NodeConfig>,
+                                  groups: List<PolicyGroup>, source: String,
+                                  navigate: Boolean = true,
+                                  nodeSource: String? = null,
+                                  onDone: (() -> Unit)? = null) {
+        val (metaRules, metaGroups) = ConfigParser.parseBackupMeta(rawText)
+        val clashRules = ClashRuleImport.parse(rawText,
+            (allGroups().map { it.name } + groups.map { it.name }).toSet())
+        val importRules = when {
+            metaRules.isNotEmpty() -> metaRules
+            clashRules.rules.isNotEmpty() -> clashRules.rules
+            else -> emptyList()
         }
+        val rulesDiffer = importRules.isNotEmpty() &&
+            importRules.map { it.serialize() } !=
+            customRules().map { it.serialize() }
+        val groupsOverwrite = (metaGroups + groups).any { g ->
+            customGroups().any { it.name == g.name } }
+        fun doImport(applyMeta: Boolean) {
+            if (applyMeta) {
+                if (importRules.isNotEmpty()) {
+                    saveRules(importRules)
+                    LogStore.add("导入规则 ${importRules.size} 条" +
+                        if (clashRules.unsupported > 0)
+                            "（不支持 ${clashRules.unsupported} 条已跳过）" else "")
+                }
+                if (metaGroups.isNotEmpty()) {
+                    val gs = customGroups()
+                    metaGroups.forEach { g ->
+                        gs.removeAll { it.name == g.name }; gs.add(g) }
+                    saveGroups(gs)
+                }
+                when (clashRules.matchTarget.uppercase()) {
+                    "DIRECT" -> prefs.edit().putString("mode", "DIRECT").apply()
+                    "PROXY" -> if (mode() == ProxyMode.DIRECT)
+                        prefs.edit().putString("mode", "RULE").apply()
+                }
+            }
+            addNodes(list, source, navigate = navigate, groups = groups,
+                nodeSource = nodeSource)
+            onDone?.invoke()
+        }
+        if (!rulesDiffer && !groupsOverwrite && clashRules.total == 0) {
+            doImport(applyMeta = true); return
+        }
+        if (connected || connecting) {
+            toast("已连接/连接中：只导入节点，规则/策略组覆盖已跳过，断开后重新导入可覆盖")
+            doImport(applyMeta = false); return
+        }
+        val msg = buildString {
+            if (importRules.isNotEmpty())
+                append("规则 ${importRules.size} 条将覆盖现有 ${customRules().size} 条")
+            if (clashRules.unsupported > 0)
+                append("；Clash 不支持规则 ${clashRules.unsupported} 条跳过")
+            if (clashRules.matchTarget.isNotBlank())
+                append("；MATCH→${clashRules.matchTarget}")
+            if (groupsOverwrite) append("；同名策略组将被覆盖")
+            append("。DOMAIN 精确域名按后缀近似。")
+        }
+        AlertDialog.Builder(this).setTitle("导入会覆盖规则/策略组")
+            .setMessage(msg)
+            .setPositiveButton("覆盖并导入") { _, _ -> doImport(true) }
+            .setNegativeButton("只导入节点") { _, _ -> doImport(false) }
+            .show()
     }
-    private fun addNodes(list: List<NodeConfig>, source: String, navigate: Boolean = true,
-                         groups: List<PolicyGroup> = emptyList()) {
+    @Suppress("CyclomaticComplexMethod", "LongParameterList")
+private fun addNodes(list: List<NodeConfig>, source: String, navigate: Boolean = true,
+                         groups: List<PolicyGroup> = emptyList(),
+                         nodeSource: String? = null) {
         val group = when (source) { "订阅导入", "订阅更新" -> "订阅"; "扫码导入" -> "扫码"; else -> "手动导入" }
         list.forEach {
             if (it.group == "默认分组") it.group = group
-            it.source = if (group == "订阅") "subscription" else "manual"
+            it.source = nodeSource ?: if (group == "订阅") "subscription" else "manual"
         }
-        val existing = nodes.map { it.endpoint + "|" + it.configText }.toMutableSet()
+        val existing = synchronized(nodesLock) {
+            nodes.map { it.endpoint + "|" + it.configText }.toMutableSet() }
         val fresh = list.filter { existing.add(it.endpoint + "|" + it.configText) }
-        nodes.addAll(fresh)
-        if (groups.isNotEmpty()) {
+        synchronized(nodesLock) { nodes.addAll(fresh) }
+        if (groups.isNotEmpty() && !connected && !connecting) {
             val gs = customGroups()
             groups.forEach { g -> gs.removeAll { it.name == g.name }; gs.add(g) }
             saveGroups(gs)
@@ -2026,71 +2342,122 @@ class MainActivity : Activity() {
         toast("已导入 ${fresh.size} 个节点" + if (list.size > fresh.size) "（重复跳过 ${list.size - fresh.size}）" else "")
         if (navigate) { tab = 2; buildRoot() } else render()
     }
-    @Suppress("ThrowsCount", "TooGenericExceptionThrown", "CyclomaticComplexMethod", "MagicNumber", "LongMethod")
-    private fun updateSubscription(manual: Boolean) {
-        val url = prefs.getString("subUrl", "") ?: ""
-        if (url.isBlank()) { if (manual) toast("先在「导入」填订阅链接"); return }
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
+private fun updateSubscription(manual: Boolean) {
+        val urls = subUrls()
+        if (urls.isEmpty()) { if (manual) toast("先在「导入」填订阅链接"); return }
+        if (connected || connecting) {
+            if (manual) toast("已连接/连接中不能更新订阅（会冲掉当前节点），先断开")
+            return
+        }
         if (subUpdating) { if (manual) toast("正在拉取订阅，稍等一下"); return }
+        val httpUrls = urls.filter { it.startsWith("http://") }
+        if (httpUrls.isNotEmpty() && manual) {
+            AlertDialog.Builder(this).setTitle("明文 HTTP 订阅")
+                .setMessage("有 ${httpUrls.size} 条订阅是明文 HTTP，节点可能被中间人替换。仍要拉取吗？")
+                .setPositiveButton("仍要拉取") { _, _ -> updateSubsSequential(urls, manual) }
+                .setNegativeButton("取消", null).show()
+            return
+        }
+        if (httpUrls.isNotEmpty()) {
+            LogStore.add("自动更新跳过明文HTTP订阅 ${httpUrls.size} 条")
+            val https = urls.filter { it.startsWith("https://") }
+            if (https.isEmpty()) return
+            updateSubsSequential(https, manual); return
+        }
+        updateSubsSequential(urls, manual)
+    }
+    private fun updateSubsSequential(urls: List<String>, manual: Boolean) {
         subUpdating = true
-        if (manual) toast("正在拉取订阅…")
+        if (manual) toast("正在拉取订阅（${urls.size} 条）…")
+        fun next(index: Int) {
+            if (index >= urls.size) {
+                subUpdating = false
+                prefs.edit().putLong("subUpdatedAt", System.currentTimeMillis()).apply()
+                if (manual) render()
+                return
+            }
+            updateOneSubscription(urls[index], manual) { next(index + 1) }
+        }
+        next(0)
+    }
+    @Suppress("ThrowsCount", "TooGenericExceptionThrown", "MagicNumber",
+        "LongMethod", "CyclomaticComplexMethod")
+    private fun updateOneSubscription(url: String, manual: Boolean, done: () -> Unit) {
+        val sourceId = subSourceId(url)
         thread {
             try {
-                if (url.startsWith("http://")) LogStore.add("警告：订阅链接是明文HTTP，可能被中间人替换节点")
                 val conn = URL(url).openConnection() as HttpURLConnection
                 val body = try {
                     conn.connectTimeout = 10000; conn.readTimeout = 20000
-                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.3")
-                    conn.getHeaderField("subscription-userinfo")?.let {
-                        prefs.edit().putString("subUserinfo", it).apply() }
+                    conn.setRequestProperty("User-Agent", AppVersion.UA)
                     if (conn.responseCode !in 200..299)
                         throw Exception("订阅服务器返回 ${conn.responseCode}")
+                    conn.getHeaderField("subscription-userinfo")?.let {
+                        prefs.edit().putString("subUserinfo_$sourceId", it)
+                            .putString("subUserinfo", it).apply() }
                     conn.inputStream.use { ins ->
                         val out = java.io.ByteArrayOutputStream()
                         val buf = ByteArray(65536)
-                        val subLimitMs = 60_000L
-                        val subDeadline = System.currentTimeMillis() + subLimitMs
+                        val deadline = System.currentTimeMillis() + 60_000L
                         while (true) {
-                            if (System.currentTimeMillis() > subDeadline)
+                            if (System.currentTimeMillis() > deadline)
                                 throw Exception("订阅拉取超时（60秒上限）")
                             val r = ins.read(buf); if (r < 0) break
                             out.write(buf, 0, r)
-                            if (out.size() > 5 * 1024 * 1024) throw Exception("订阅内容过大（>5MB）")
+                            if (out.size() > 5 * 1024 * 1024)
+                                throw Exception("订阅内容过大（>5MB）")
                         }
                         out.toString("UTF-8")
                     }
-                } finally { conn.disconnect() } // 审查#13
+                } finally { conn.disconnect() }
                 val (list, groups) = ConfigParser.parseAll(body)
                 runOnUiThread {
-                    subUpdating = false
-                    if (list.isEmpty()) { if (manual) toast("订阅里没识别到节点") }
-                    else {
-                        prefs.edit().putLong("subUpdatedAt", System.currentTimeMillis()).apply()
-                        // 订阅更新：旧订阅节点全量替换（服务商下线的节点不能残留），
-                        // 同名节点保留收藏/备注/延迟/速度；手动导入的节点不动
-                        val oldSub = nodes.filter { it.source == "subscription" ||
-                            (it.source.isEmpty() && it.group == "订阅") }
+                    if (list.isEmpty()) {
+                        if (manual) toast("订阅里没识别到节点")
+                        done()
+                    } else if (connected || connecting) {
+                        toast("拉取期间已连接，订阅更新已取消以保护当前节点")
+                        done()
+                    } else {
+                        // 只替换本订阅 source 的旧节点，其他订阅/手动节点不动；
+                        // 旧版 source=subscription 归第一条订阅
+                        val isFirst = subUrls().firstOrNull() == url
+                        fun isOld(n: NodeConfig) = n.source == sourceId ||
+                            (isFirst && (n.source == "subscription" ||
+                                (n.source.isEmpty() && n.group == "订阅")))
+                        val oldSub = nodes.filter { isOld(it) }
                         list.forEach { fresh ->
-                            oldSub.firstOrNull { it.name == fresh.name }?.let { old ->
-                                fresh.favorite = old.favorite; fresh.remark = old.remark
-                                fresh.latencyMs = old.latencyMs; fresh.speedMbps = old.speedMbps
-                            }
+                            (oldSub.firstOrNull {
+                                it.name == fresh.name && it.endpoint == fresh.endpoint }
+                                ?: oldSub.firstOrNull { it.name == fresh.name })
+                                ?.let { old ->
+                                    fresh.favorite = old.favorite
+                                    fresh.remark = old.remark
+                                    fresh.latencyMs = old.latencyMs
+                                    fresh.latencyAt = old.latencyAt
+                                    fresh.speedMbps = old.speedMbps
+                                    if (old.group != "订阅") fresh.group = old.group
+                                }
                         }
-                        // 迁移选中/已连接节点身份（按名字+端点匹配新节点）
                         val oldSelected = nodes.firstOrNull { it.id == selectedId }
-                        val oldConnected = nodes.firstOrNull { it.id == connectedNodeId }
-                        nodes.removeAll { it.source == "subscription" ||
-                            (it.source.isEmpty() && it.group == "订阅") }
-                        addNodes(list, "订阅更新", navigate = manual, groups = groups)
-                        fun remap(old: NodeConfig?): String? = old?.let { o ->
-                            nodes.firstOrNull { it.name == o.name && it.endpoint == o.endpoint }?.id }
-                        remap(oldSelected)?.let { selectedId = it; saveNodes() }
-                        remap(oldConnected)?.let { connectedNodeId = it; syncExternalState() }
-                        if (connected && oldConnected != null && remap(oldConnected) == null)
-                            toast("订阅更新后当前节点已下线，断开后请重新选择")
+                        synchronized(nodesLock) { nodes.removeAll { isOld(it) } }
+                        importWithConfirm(body, list, groups, "订阅更新",
+                            navigate = manual, nodeSource = sourceId) {
+                            nodes.firstOrNull {
+                                it.name == oldSelected?.name &&
+                                    it.endpoint == oldSelected?.endpoint
+                            }?.let { selectedId = it.id; saveNodes() }
+                            done()
+                        }
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { subUpdating = false; if (manual) toast("拉取失败：${e.message}"); LogStore.add("订阅更新失败：${e.message}") }
+                runOnUiThread {
+                    if (manual) toast("拉取失败：${e.message}")
+                    LogStore.add("订阅更新失败：${e.message}")
+                    done()
+                }
             }
         }
     }
@@ -2098,11 +2465,13 @@ class MainActivity : Activity() {
         val hours = prefs.getInt("subAutoHours", 0)
         if (hours <= 0) return
         val last = prefs.getLong("subUpdatedAt", 0)
-        if (System.currentTimeMillis() - last > hours * 3600_000L) updateSubscription(manual = false)
+        if (System.currentTimeMillis() - last > hours * 3600_000L)
+            updateSubscription(manual = false)
     }
 
     // ---------- 设置 ----------
-    private fun settingsTab() {
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+private fun settingsTab() {
         val hero = gradCard(4)
         hero.addView(rowOf(
             LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
@@ -2124,14 +2493,18 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("lanBypass", it).apply(); if (connected) toast("重连后生效")
         })
         val excluded = prefs.getStringSet("excludedApps", emptySet()) ?: emptySet()
-        content.addView(navRow("分应用代理", "apps", 4, "已排除 ${excluded.size} 个应用（不走 VPN）") { showApps() })
-        content.addView(switchRow("断线自动重连", "shield", 5, "隧道意外断开时立即重连并提醒（真阻断请开安卓「始终开启VPN+阻止无VPN连接」）", prefs.getBoolean("killSwitch", false)) {
+        val included = prefs.getStringSet("includedApps", emptySet()) ?: emptySet()
+        val perAppMode = prefs.getString("perAppMode", "exclude")
+        content.addView(navRow("分应用代理", "apps", 4,
+            if (perAppMode == "include") "只走VPN：已选 ${included.size} 个应用"
+            else "不走VPN：已排除 ${excluded.size} 个应用") { showApps() })
+        content.addView(switchRow("断线自动重连", "shield", 5, "隧道意外断开时退避重连并提醒。不要开安卓「始终开启VPN+阻止无VPN连接」：核心卡死时系统会一直阻断全部流量且App无法自恢复，只能手动关。", prefs.getBoolean("killSwitch", false)) {
             prefs.edit().putBoolean("killSwitch", it).apply()
         })
         content.addView(switchRow("故障自动切换", "refresh", 1, "连接失败时自动换下一个最快节点", prefs.getBoolean("failover", false)) {
             prefs.edit().putBoolean("failover", it).apply()
         })
-        content.addView(switchRow("开机自启", "clock", 0, "开机后尝试打开清风 VPN（部分系统会拦截后台启动）", prefs.getBoolean("bootConnect", false)) {
+        content.addView(switchRow("开机自启", "clock", 0, "开机后尝试打开清风 VPN。不可靠：多数系统拦截后台启动/VPN授权需手动确认，开机后请打开App确认。", prefs.getBoolean("bootConnect", false)) {
             prefs.edit().putBoolean("bootConnect", it).apply()
         })
         // YueLink对照：电池白名单防后台被清（国产ROM杀后台是断连主因之一）
@@ -2159,7 +2532,8 @@ class MainActivity : Activity() {
                 .setMessage("清风 VPN 不内置任何节点、不卖节点、不收集、不上传你的数据；配置只保存在本机。\n\n请使用你自己合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。")
                 .setPositiveButton("知道了", null).show()
         })
-        content.addView(tv("清风 VPN v3.3 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
+        content.addView(tv("清风 VPN v${AppVersion.NAME} · 节点由用户自备 · " +
+            "不要开始终开启VPN+阻断", 11f, faint).apply { gravity = Gravity.CENTER })
     }
     private fun dnsLabel() = when (prefs.getString("dns", "system")) {
         "cloudflare" -> "Cloudflare 1.1.1.1（防泄漏推荐）"
@@ -2297,6 +2671,8 @@ class MainActivity : Activity() {
         val filters = arrayOf("全部", "连接", "测速/延迟", "规则", "订阅/导入")
         AlertDialog.Builder(this).setTitle("日志筛选").setItems(filters) { _, which ->
             logFilter = filters[which]
+            toast("正在读取日志…")
+            thread {
             val all = CoreLog.read(this).ifEmpty { LogStore.lines }
             val lines = all.filter { line ->
                 when (logFilter) {
@@ -2308,12 +2684,13 @@ class MainActivity : Activity() {
                     else -> true
                 }
             }
+            runOnUiThread {
             AlertDialog.Builder(this).setTitle("日志（$logFilter）")
                 .setMessage(if (lines.isEmpty()) "暂无日志" else lines.take(200).joinToString("\n"))
                 .setPositiveButton("导出日志") { _, _ ->
                     val text = all.asReversed().joinToString("\n")
                     val cm = getSystemService(ClipboardManager::class.java)
-                    cm?.setPrimaryClip(ClipData.newPlainText("清风VPN日志", text))
+                    cm?.setPrimaryClip(sensitiveClip("清风VPN日志", text))
                     runCatching {
                         startActivity(Intent.createChooser(
                             Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -2323,6 +2700,8 @@ class MainActivity : Activity() {
                 }
                 .setNegativeButton("清空全部") { _, _ -> LogStore.lines.clear(); CoreLog.clear(this) }
                 .setNeutralButton("知道了", null).show()
+            }
+            }
         }.show()
     }
     private fun switchRow(title: String, icon: String, idx: Int, subText: String, value: Boolean,
@@ -2357,19 +2736,46 @@ class MainActivity : Activity() {
         return c
     }
     private fun showApps() {
-        val apps = runCatching { packageManager.getInstalledApplications(0) }.getOrDefault(emptyList())
-            .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 && it.packageName != packageName }
-            .sortedBy { packageManager.getApplicationLabel(it).toString() }
-        if (apps.isEmpty()) { toast("没读到应用列表，稍后再试"); return }
-        val excluded = (prefs.getStringSet("excludedApps", emptySet()) ?: emptySet()).toMutableSet()
-        val names = apps.map { packageManager.getApplicationLabel(it).toString() }.toTypedArray()
-        val checked = apps.map { it.packageName in excluded }.toBooleanArray()
-        AlertDialog.Builder(this).setTitle("不走 VPN 的应用（直连）")
-            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-                if (isChecked) excluded.add(apps[which].packageName) else excluded.remove(apps[which].packageName)
-                prefs.edit().putStringSet("excludedApps", excluded).apply()
+        AlertDialog.Builder(this).setTitle("分应用模式")
+            .setItems(arrayOf(
+                "不走VPN（排除所选应用，其余走VPN）",
+                "只走VPN（只有所选应用走VPN）")) { _, which ->
+                val mode = if (which == 0) "exclude" else "include"
+                prefs.edit().putString("perAppMode", mode).apply()
+                showAppsList(mode)
+            }.show()
+    }
+    private fun showAppsList(mode: String) {
+        toast("正在读取应用列表…")
+        thread {
+            val apps = runCatching { packageManager.getInstalledApplications(0) }
+                .getOrDefault(emptyList())
+                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 &&
+                    it.packageName != packageName }
+                .sortedBy { packageManager.getApplicationLabel(it).toString() }
+            runOnUiThread {
+                if (apps.isEmpty()) { toast("没读到应用列表，稍后再试"); return@runOnUiThread }
+                val key = if (mode == "include") "includedApps" else "excludedApps"
+                val chosen = (prefs.getStringSet(key, emptySet()) ?: emptySet())
+                    .toMutableSet()
+                val names = apps.map {
+                    packageManager.getApplicationLabel(it).toString() }.toTypedArray()
+                val checked = apps.map { it.packageName in chosen }.toBooleanArray()
+                AlertDialog.Builder(this)
+                    .setTitle(if (mode == "include") "只走 VPN 的应用" else "不走 VPN 的应用（直连）")
+                    .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                        if (isChecked) chosen.add(apps[which].packageName)
+                        else chosen.remove(apps[which].packageName)
+                        prefs.edit().putStringSet(key, chosen).apply()
+                    }
+                    .setPositiveButton("完成") { _, _ ->
+                        render()
+                        if (mode == "include" && chosen.isEmpty())
+                            toast("还没选应用：连接会被拦截，先选至少一个")
+                        else if (connected) toast("分应用已保存，断开重连后生效")
+                    }.show()
             }
-            .setPositiveButton("完成") { _, _ -> render(); if (connected) toast("分应用已保存，断开重连后生效") }.show()
+        }
     }
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 }

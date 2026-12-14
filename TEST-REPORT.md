@@ -262,3 +262,23 @@ v3.2追加三路审查P1修复：停止/销毁/收回不取消看门狗（启动
 密钥扫描干净；APK v3.3(33) 35MB签名v1/v2/v3、zipalign、resources.arsc stored、
 无libgojni，sha256 20b264733c704157317d808dbf2684c7eb999f5722c95e5454beeb89f16b07c7。
 未验证：真机装v3.3实际浏览（规则/全局各试，国内站+国外站）；仍不行导出日志。
+
+## v3.4 全细节修复（2026-12-14，含 apikey-review-v33 成立项 + 同类产品差距）
+1. mixed 强制 proxy：mixed-in 入站规则置于自定义/国内规则之前强制 outbound=proxy（直连模式 direct），探测/测速不被直连规则骗成假通；无凭据不生成 mixed 入口（绝不匿名开放）；核心日志 level warn 降噪。
+2. 看门狗/代次：停止/丢弃 native 关闭加 12 秒停止看门狗（closeService/close 卡死杀 :singbox 自恢复）；启动看门狗与停止看门狗以「未完成」判卡死（completedGen/stoppingGen 完成即清），generation 已推进（新请求排队跑不到）仍杀进程恢复，onDestroy 不取消看门狗；CoreState 条件写 writeIfSession（锁内比对 session，旧会话不覆盖新会话）+ 进程内锁先行、文件锁失败中止不无锁兜底；starting/stopping 不算已停止（waitStopped 不误判）；孤儿核心对账恢复已连接显示。
+3. stopService 兜底：前台通道停止失败改 stopService；停止指令前台化失败仍执行停止+stopSelf；前台化/无配置失败不误杀已有更新请求/存活会话。
+4. 订阅保护：多订阅（每行一条，source 按 URL 哈希独立替换不互相冲，旧 source=subscription 归第一条）；连接中禁更新订阅、拉取期间连上则取消替换；明文 http 手动更新弹确认、自动更新跳过 http；subscription-userinfo 按订阅存并在导入页展示已用/总量/到期。
+5. connecting 禁切：连接中禁切模式/策略组/节点/删组/删节点/选最快；manualDisconnect：断开进行中再点断开/切换只记录断开意图不自动重连；断线重连退避 1/2/4…上限 60 秒，自动重连不弹 VPN 授权框，成功清计数。
+6. 运行期探活：60 秒一次，sing-box 经 mixed 入口探测连续 2 次失败故障转移，WireGuard 看握手年龄（>180 秒判死）；WG 磁贴状态结合主进程心跳；ticker 非首页降频 5 秒、流量 10 秒攒批落盘。
+7. 导入确认：备份头规则/组、Clash rules 覆盖现有规则/组前弹确认（明示条数/不支持条数/MATCH 目标），取消只导入节点；连接中只导入节点跳过覆盖；粘贴/扫码解析移后台线程。
+8. 日志脱敏/sensitive：CoreLog 落盘前脱敏公网 IP 与域名（私网保留）、单条截断 2000、尾读有界 256KB；备份/日志剪贴板标 IS_SENSITIVE（API33+）。
+9. ControlAuth 文件令牌：令牌存私有文件+跨进程文件锁（多进程并发首创不生成双令牌），旧 prefs 令牌迁移保留已发 PendingIntent 不失效。
+10. Always-on 明示：设置页与 README 明示不要开「始终开启VPN+阻止无VPN连接」（核心卡死系统阻断全部流量且 App 无法自恢复）；开机自启不可靠文案同步。
+11. Clash rules 子集：DOMAIN/DOMAIN-SUFFIX/DOMAIN-KEYWORD/IP-CIDR/IP-CIDR6/GEOIP,CN/GEOSITE,CN/MATCH 导入（GEOIP/GEOSITE 新 RuleType，核心走 geoip-cn/geosite-cn 规则集），不支持条数明示不静默丢，DOMAIN 精确域名按后缀近似并明示，规则测试标注近似判定。
+12. xhttp：核心 libbox.so 实证含 with_xhttp build tag，xhttp/splithttp 传输生成（path/host/mode 校验），xhttp extra 高级参数明确拦截。
+13. 分应用 include：双模式（不走VPN排除/只走VPN包含），sing-box allowed 列表与 WireGuard IncludedApplications 双通，include 空选连接前拦截、过滤后为空拒绝建 TUN 防退化全应用，include 模式不带旧排除集。
+14. VMess security/dec+/extraUnsupported：未知 security/tls 标记不支持拒绝明文降级（auto 加密写法放行）、aid 非数字报错、未知 type 拦截；dec() 改 URI 百分号解码字面 + 保留，凭据以最后一个 @ 分隔，queryMap 键解码/重复键首个生效/无 = 键保留；导出保留 extraUnsupported（raw 节点加 #QINGFENG-UNSUPPORTED 标记行、生成链接带 qingfeng-unsupported 参数、VMess 带字段），导入恢复仍明确报错不变可连；语义字段映射或拦截一批：HY2 mport/逗号端口段/hop-interval、AnyTLS padding-scheme、TUIC disable-sni、VLESS packet-encoding、SS udp-over-tcp、Clash udp:false、ip-version→domain_strategy、WS ?ed= 早期数据、grpc serviceName 前导斜杠；生成层 require extraUnsupported 为空防御纵深。
+15. DNS 一致性：DNS 规则按自定义规则原顺序逐条生成（PROXY/分组→dns-remote 终止匹配、DIRECT 补 keyword、REJECT 先拒），与数据路由首匹配一致不泄漏查询；IPv6 reject 前移到自定义/私网规则之前；DoH 拒 fragment/query、IP 字面量（含 IPv6）DoH/DoT 可用、pin 冒号十六进制归一；混合订阅 Clash+链接行都取；延迟新鲜度 10 分钟过期不参与优选、UDP 节点连接耗时回填、策略组同名节点 name@endpoint 区分（名含 @ 精确优先）、FALLBACK 用最快可达。
+16. 版本号单点 AppVersion（CoreRuntime）：gradle/build-manual/UA/设置页/README 全读它，CI 校验一致，manifest 去硬编码版本。
+实证：单测 94/94 PASS（新增 V34Test 15 项，V21/V26/V28/V31 同步新语义）、detekt 无 baseline 外新问题、密钥扫描干净、版本号 v3.4 一致；APK v3.4(34) 35MB 签名 v1/v2/v3、zipalign、resources.arsc stored、无 libgojni、tunnel so 4 ABI×3 齐全、42 条目无重复，sha256 014fdcd1b2ff4684ff115b32912fa09d629f0a39ac2293bff06ea85150e1e72d。v3.3 不变量保留：DNS ipv4_only（IPv6 关）/gvisor+endpoint_independent_nat/MTU1500/strict_route/dns hijack+53 兜底/reverse_mapping。
+未验证：真机装 v3.4 实际浏览（规则/全局、国内+国外站）仍是首要验证；xhttp 传输真机节点连接、Clash rules 导入后分流效果、分应用 include 真机、运行期探活故障转移、停止看门狗真卡死恢复、多订阅真拉取均待真机；无 sing-box 官方二进制做生成配置 check（xhttp 仅 libbox build tag 实证+单测 JSON 断言）。

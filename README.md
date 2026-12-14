@@ -1,4 +1,4 @@
-# 清风 VPN（安卓）v3.3
+# 清风 VPN（安卓）v3.4
 
 中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
@@ -9,7 +9,9 @@
   - sing-box 节点用内置 geoip-cn/geosite-cn 规则集真分流；WireGuard 用 AllowedIPs 排除国内段真分流
 - 节点测速：批量测延迟（并发）、按延迟排序、自动选最快、下载测速（当前连接）
 - 导入：粘贴配置、订阅链接（WireGuard/VLESS/VMess/Trojan/SS 链接、base64、Clash YAML）、二维码图片、配置备份导出
-- 订阅：保存链接、一键更新、自动更新间隔（6/12/24小时）
+- 订阅：多条订阅（每行一条，独立更新不互相冲）、流量/到期展示、一键更新、自动更新间隔（6/12/24小时）；明文 http 订阅需确认
+- Clash rules 基础子集导入（DOMAIN/SUFFIX/KEYWORD/IP-CIDR/GEOIP,CN/GEOSITE,CN/MATCH），不支持条数明示；覆盖规则/组前弹确认
+- 分应用双模式：不走VPN（排除）/ 只走VPN（包含）
 - 节点管理：分组筛选、收藏、备注、长按菜单、协议标签
 - 设置：深色模式、DNS（Cloudflare/Google/阿里/DNSPod 防泄漏）、IPv6、局域网绕过、分应用代理、
   Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
@@ -19,7 +21,8 @@
 ## 已知边界（说实话）
 - WireGuard 域名强制代理/拒绝规则隧道层做不到（需本地DNS拦截）；sing-box 节点这些规则真生效
 - DoH/DoT/分流DNS/hosts 映射在 sing-box 核心真生效；WireGuard 只支持普通 DNS 服务器
-- Kill Switch 为断开立即重连+提醒；系统级断网保护请开安卓设置「始终开启VPN+无VPN时阻断连接」
+- 断线自动重连为退避重连+提醒；**不要开**安卓「始终开启VPN+无VPN时阻断连接」：核心卡死时系统会阻断全部流量且 App 无法自恢复，只能手动在系统设置里关
+- 开机自启不可靠：多数系统拦截后台启动/VPN 授权需手动确认，开机后打开 App 确认
 - 下载测速测当前连接，逐节点下载速度需逐个连接测
 
 ## 安装（手机步骤）

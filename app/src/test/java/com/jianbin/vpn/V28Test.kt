@@ -44,7 +44,9 @@ class V28Test {
 
     @Test fun directModeFinalDirectAndMixedInbound() {
         val n = ProxyNode("vless", "N", "a.com", 443, uuid = uuid, security = "tls")
-        val cfg = JSONObject(SingBoxConfig.build(n, ProxyMode.DIRECT, emptyList()))
+        // v3.4: mixed 入口需凭据才生成
+        val cfg = JSONObject(SingBoxConfig.build(n, ProxyMode.DIRECT, emptyList(),
+            mixedUser = "u", mixedPassword = "p"))
         assertEquals("direct", cfg.getJSONObject("route").getString("final"))
         val inbounds = cfg.getJSONArray("inbounds")
         assertEquals(2, inbounds.length())
