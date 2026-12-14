@@ -102,6 +102,8 @@ object Socks5 {
             val ssl = factory.createSocket(socket, host, port, true)
                 as javax.net.ssl.SSLSocket
             ssl.soTimeout = timeoutMs
+            ssl.sslParameters = ssl.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS" }
             ssl.startHandshake()
             ssl
         } else socket

@@ -187,8 +187,8 @@ object CoreState {
                 "core-state.${android.os.Process.myPid()}.${Thread.currentThread().id}.tmp")
             tmp.writeText(
                 "ts=${System.currentTimeMillis()}\nrunning=$running\n" +
-                    "error=${(error ?: "").replace("\n", " ")}\nstep=${(step ?: "").replace("\n", " ")}\n" +
-                    "session=${(session ?: "").replace("\n", " ")}\npid=${android.os.Process.myPid()}\n"
+                    "error=${(error ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\nstep=${(step ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\n" +
+                    "session=${(session ?: "").replace(Regex("[\r\n\u0000-\u001F]"), " ")}\npid=${android.os.Process.myPid()}\n"
             )
             if (!tmp.renameTo(file(context))) {
                 // 极少数文件系统 rename 失败时直写兜底

@@ -474,7 +474,7 @@ class SingBoxService : VpnService() {
         CoreLog.init(this)
         if (intent?.action == ACTION_STOP) {
             val myGen = generation.incrementAndGet()
-            watchdogGen = -1 // 停止看门狗，防它随后误杀（审查#3）
+            // 不取消看门狗：启动卡native时停止任务排队，看门狗45秒杀进程是唯一恢复
             // 启动卡在 native 时停止任务排在串行队列尾，TUN 黑洞最长等看门狗
             // 45 秒（审查P1#3）：执行已超 12 秒未完成直接杀核心进程自恢复
             val execGen = executingGen
@@ -713,7 +713,6 @@ class SingBoxService : VpnService() {
     /** 只在 coreExecutor 单线程上跑（onDestroy/onRevoke 除外，那时进程将亡） */
     private fun stopCoreLocked(error: String? = null, session: String? = null) {
         heartbeatGen = -1
-        watchdogGen = -1 // 停止看门狗（审查#3）
         // 停止顺序（审查#3）：先关 TUN 断流量黑洞，再 closeService 关核心；
         // 反过来核心先关、TUN 还在时流量进黑洞且 VPN 图标残留
         runCatching { tunFd?.close() }
@@ -739,7 +738,7 @@ class SingBoxService : VpnService() {
     }
 
     override fun onDestroy() {
-        watchdogGen = -1; heartbeatGen = -1
+        heartbeatGen = -1
         generation.incrementAndGet()
         // 停止任务排在串行队列尾：已排队的启动先被 generation 作废/完成，再关核心；
         // stopCoreLocked 按 owner 写状态，不覆盖新实例
@@ -748,7 +747,6 @@ class SingBoxService : VpnService() {
         super.onDestroy()
     }
     override fun onRevoke() {
-        watchdogGen = -1
         CoreLog.add("VPN授权被系统收回")
         val myGen = generation.incrementAndGet()
         coreExecutor.execute {
