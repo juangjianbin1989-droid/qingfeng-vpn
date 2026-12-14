@@ -243,3 +243,22 @@ sha256 d32a6405bd172050b3f7e4eb3d0ec4d2f4c1c43e97ea151e24634d777d2ed9b6。
 实证：单测77/77 PASS（新增V32Test 2项）、detekt无新问题、密钥扫描干净；APK v3.2(32) 35MB签名/zipalign/arsc/无libgojni全过，sha256 5d6403b1…c5a7e。
 未验证：真机真实节点上网、TrafficStats流量真机数值、电池白名单跳转。
 v3.2追加三路审查P1修复：停止/销毁/收回不取消看门狗（启动卡native时45秒杀进程恢复，防TUN永久黑洞）；CoreState字段转义全部控制字符防\r注入假running；出站探测TLS主机名校验防中间人伪造204。
+
+## v3.3 真机仍没网修复（2026-12-14，v3.2日志：DNS hijack正常、流量54/183KB/s）
+现象：核心/TUN/DNS下发(172.19.0.2+fdfe::2)/SOCKS出站探测全通，显示已连接，
+有流量但上不了网，上传远大于下载。探针走SOCKS域名+prefer_ipv4拨IPv4，
+与TUN路径差异在：App DNS劫持、AAAA/IPv6、TUN stack/MTU。
+修复（对照SFA/官方文档+同类客户端）：
+1. IPv6黑洞：节点多为IPv4出口，AAAA被TUN抓入后代理拨v6长挂起、App不回落。
+   默认（IPv6开关关）DNS strategy=ipv4_only不下发AAAA + route ip_version=6
+   reject快速拒绝；TUN仍双栈抓v6防泄漏。开关开恢复prefer_ipv4双栈。
+   IPv6开关此前未传入sing-box配置生成，现已接线，文案同步。
+2. stack mixed(system TCP+gvisor UDP)改gvisor+endpoint_independent_nat
+   （system TCP栈NAT回程在部分ROM异常，gvisor兼容性最好）。
+3. MTU 9000改1500（巨帧在部分机型/节点路径黑洞）。
+4. 53端口兜底hijack-dns规则（写死解析器的DNS不靠sniff识别）；
+   dns reverse_mapping=true；直连DNS UDP改TCP（绑接口/运营商拦UDP时CN域名全灭）。
+实证：单测79/79 PASS（新增V33Test 2项，V30Test同步mtu/stack），detekt无新问题，
+密钥扫描干净；APK v3.3(33) 35MB签名v1/v2/v3、zipalign、resources.arsc stored、
+无libgojni，sha256 20b264733c704157317d808dbf2684c7eb999f5722c95e5454beeb89f16b07c7。
+未验证：真机装v3.3实际浏览（规则/全局各试，国内站+国外站）；仍不行导出日志。

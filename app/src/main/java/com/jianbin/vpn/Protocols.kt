@@ -856,7 +856,9 @@ private fun ProxyNode.toLinkNormalized(): String {
  */
 object SingBoxConfig {
     const val MIXED_PORT = 18080
-    const val TUN_MTU = 9000
+    const val TUN_MTU = 1500
+    private const val DNS_PORT = 53
+    private const val IP_VERSION_6 = 6
     // 配置生成长函数为存量形态（原在 detekt baseline，签名加凭据参数后豁免失效）
     @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
     fun build(
@@ -866,7 +868,8 @@ object SingBoxConfig {
         ruleSetDir: String? = null,
         lanBypass: Boolean = true,
         mixedUser: String = "",
-        mixedPassword: String = ""
+        mixedPassword: String = "",
+        ipv6: Boolean = false
     ): String {
         fun isIp(v: String) = DnsValidate.isIpLiteral(v)
         // 多 DNS 全生效（v3.1审查#9）：sing-box 无 DNS fallback/group server 类型，
@@ -887,7 +890,9 @@ object SingBoxConfig {
         // 直连模式 DNS 必须走 direct，不能 detour 到 proxy（否则直连模式仍经代理查 DNS）
         val dnsDetour: String? = if (mode == ProxyMode.DIRECT) null else "proxy"
         val dnsServers = JSONArray()
-        dnsServers.put(JSONObject().put("type", "udp").put("tag", "dns-direct")
+        // 直连 DNS 也走 TCP：UDP 直连依赖 protect+绑接口，绑错/被运营商拦时
+        // CN 域名全灭；主流公共 DNS 均支持 TCP 53
+        dnsServers.put(JSONObject().put("type", "tcp").put("tag", "dns-direct")
             .put("server", plainFirst ?: "223.5.5.5"))
         // 引导解析单独建模、泄漏收敛（审查#9）：只有节点域名与 DoH/DoT 主机名走
         // dns-bootstrap，业务域名 final=dns-remote 经代理。国内 DoH IP（阿里）用
@@ -971,6 +976,9 @@ object SingBoxConfig {
         val routeRules = JSONArray()
         routeRules.put(JSONObject().put("action", "sniff"))
         routeRules.put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
+        // 兜底：写死解析器(8.8.8.8等)的53端口流量同样劫持进核心DNS，
+        // 不靠 sniff 协议识别成败（识别漏了会落到 private/直连黑洞）
+        routeRules.put(JSONObject().put("port", DNS_PORT).put("action", "hijack-dns"))
         for (r in if (mode == ProxyMode.RULE) custom else emptyList()) {
             val rule = JSONObject()
             // 动作权威（审查P2#10）：DIRECT/REJECT 时残留 group 不得覆盖动作
@@ -989,6 +997,11 @@ object SingBoxConfig {
             routeRules.put(rule)
         }
         if (lanBypass) routeRules.put(JSONObject().put("ip_is_private", true).put("outbound", "direct"))
+        // IPv6 黑洞防护（v3.3真机：探针通、TUN没网）：节点多为IPv4出口，
+        // AAAA 经 TUN 抓进来后代理拨 v6 长时间挂起、App 不回落 v4。
+        // 未开 IPv6 开关时 v6 快速拒绝（TUN 仍双栈抓流量防泄漏，
+        // DNS ipv4_only 不下发 AAAA），App 立即走 IPv4。
+        if (!ipv6) routeRules.put(JSONObject().put("ip_version", IP_VERSION_6).put("action", "reject"))
         if (mode == ProxyMode.RULE) {
             routeRules.put(JSONObject().put("rule_set", JSONArray().put("geosite-cn")).put("outbound", "direct"))
             routeRules.put(JSONObject().put("rule_set", JSONArray().put("geoip-cn")).put("outbound", "direct"))
@@ -1006,16 +1019,19 @@ object SingBoxConfig {
             .put("dns", JSONObject().put("servers", dnsServers).put("rules", dnsRules)
                 .put("final", if (mode == ProxyMode.DIRECT && dnsOpt.doh.isBlank() && dnsOpt.dot.isBlank())
                     "dns-direct" else "dns-remote")
-                .put("strategy", "prefer_ipv4"))
+                .put("strategy", if (ipv6) "prefer_ipv4" else "ipv4_only")
+                .put("reverse_mapping", true))
             .put("inbounds", JSONArray()
                 .put(JSONObject().put("type", "tun").put("tag", "tun-in")
                     .put("address", JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
                     .put("mtu", TUN_MTU)
-                    // 对照官方 SFA/文档：Android 默认 mtu 9000；strict_route
-                    // 必须开，DNS 劫持在 Android 上靠它才生效（关时系统 DNS
-                    // 绕过 TUN、解析失败表现为连上上不了网）；dns_mode 显式 hijack
+                    // strict_route 必须开，DNS 劫持在 Android 上靠它才生效；
+                    // dns_mode 显式 hijack。stack 用 gvisor（兼容性最好，
+                    // mixed 的 system TCP 栈在部分 ROM 上 NAT 回程异常）；
+                    // mtu 1500（9000 巨帧在部分机型/节点路径上黑洞）
                     .put("dns_mode", "hijack")
-                    .put("auto_route", true).put("strict_route", true).put("stack", "mixed"))
+                    .put("auto_route", true).put("strict_route", true)
+                    .put("stack", "gvisor").put("endpoint_independent_nat", true))
                 // 本地 SOCKS 入口：App 本身被排除在 TUN 外，出站探测/下载测速
                 // 必须经它才真正走代理，否则测的是直连（假测速）。每会话随机
                 // 凭据认证（审查#1）：同机其他 App 不能借它绕分应用排除走代理。

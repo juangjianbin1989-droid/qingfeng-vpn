@@ -1244,7 +1244,8 @@ class MainActivity : Activity() {
             SingBoxConfig.build(pn, mode(), customRules(), dnsOptions(), groupOutbounds,
                 ruleSetDir = java.io.File(filesDir, "rulesets").absolutePath,
                 lanBypass = prefs.getBoolean("lanBypass", true),
-                mixedUser = mixedUser, mixedPassword = mixedPassword)
+                mixedUser = mixedUser, mixedPassword = mixedPassword,
+                ipv6 = prefs.getBoolean("ipv6", false))
         }.getOrElse {
             connecting = false
             LogStore.add("连接失败 ${node.name}：配置生成失败 ${it.message}")
@@ -1723,7 +1724,7 @@ class MainActivity : Activity() {
                     val conn = vpnNet.openConnection(url) as HttpURLConnection
                     try {
                         conn.connectTimeout = 8000; conn.readTimeout = 10000
-                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.2")
+                        conn.setRequestProperty("User-Agent", "QingFengVPN/3.3")
                     if (conn.responseCode !in 200..299) return@runCatching 0.0
                         val start = System.currentTimeMillis(); var total = 0L
                         conn.inputStream.use { ins ->
@@ -2038,7 +2039,7 @@ class MainActivity : Activity() {
                 val conn = URL(url).openConnection() as HttpURLConnection
                 val body = try {
                     conn.connectTimeout = 10000; conn.readTimeout = 20000
-                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.2")
+                    conn.setRequestProperty("User-Agent", "QingFengVPN/3.3")
                     conn.getHeaderField("subscription-userinfo")?.let {
                         prefs.edit().putString("subUserinfo", it).apply() }
                     if (conn.responseCode !in 200..299)
@@ -2116,7 +2117,7 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("darkMode", it).apply(); buildRoot()
         })
         content.addView(navRow("DNS 设置", "compass", 2, dnsLabel()) { dnsDialog() })
-        content.addView(switchRow("IPv6", "globe", 1, "WireGuard 开启后 IPv6 走代理；sing-box 始终双栈防泄漏", prefs.getBoolean("ipv6", false)) {
+        content.addView(switchRow("IPv6", "globe", 1, "默认关：只用 IPv4（节点多无 IPv6 出口，开了可能没网）；TUN 仍抓 IPv6 防泄漏", prefs.getBoolean("ipv6", false)) {
             prefs.edit().putBoolean("ipv6", it).apply(); if (connected) toast("重连后生效")
         })
         content.addView(switchRow("局域网绕过", "house", 2, "打印机、路由器、NAS 等内网直连", prefs.getBoolean("lanBypass", true)) {
@@ -2158,7 +2159,7 @@ class MainActivity : Activity() {
                 .setMessage("清风 VPN 不内置任何节点、不卖节点、不收集、不上传你的数据；配置只保存在本机。\n\n请使用你自己合法取得的节点，并遵守所在国家/地区的法律法规。开发者不对违规使用负责。")
                 .setPositiveButton("知道了", null).show()
         })
-        content.addView(tv("清风 VPN v3.2 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
+        content.addView(tv("清风 VPN v3.3 · 节点由用户自备", 11f, faint).apply { gravity = Gravity.CENTER })
     }
     private fun dnsLabel() = when (prefs.getString("dns", "system")) {
         "cloudflare" -> "Cloudflare 1.1.1.1（防泄漏推荐）"

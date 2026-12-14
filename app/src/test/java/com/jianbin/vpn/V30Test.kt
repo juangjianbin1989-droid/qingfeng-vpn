@@ -9,11 +9,11 @@ class V30Test {
         for (mode in ProxyMode.values()) {
             val root = JSONObject(SingBoxConfig.build(node(), mode, emptyList()))
             val tun = root.getJSONArray("inbounds").getJSONObject(0)
-            assertEquals(9000, tun.getInt("mtu"))
+            assertEquals(1500, tun.getInt("mtu")) // v3.3: 9000巨帧黑洞嫌疑改1500
             assertTrue(tun.getBoolean("auto_route"))
             assertTrue("strict_route 必须开，Android DNS劫持靠它", tun.getBoolean("strict_route"))
             assertEquals("hijack", tun.getString("dns_mode"))
-            assertEquals("mixed", tun.getString("stack"))
+            assertEquals("gvisor", tun.getString("stack")) // v3.3: mixed system TCP栈兼容问题改gvisor
             val rules = root.getJSONObject("route").getJSONArray("rules")
             assertEquals("sniff", rules.getJSONObject(0).getString("action"))
             assertEquals("hijack-dns", rules.getJSONObject(1).getString("action"))
