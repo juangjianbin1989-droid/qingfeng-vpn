@@ -1,13 +1,13 @@
-# 清风 VPN（安卓）v3.9
+# Nexa VPN（安卓）v4.0
 
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
 
-中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
+手机优先的安卓 VPN 客户端（原清风 VPN 改名 Nexa VPN，包名不变可覆盖升级），支持多语言 12 种。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
 ## 订阅来源
 
-清风 VPN 不内置节点。没有订阅的，可通过此链接注册悦通获取订阅，再导入清风 VPN 使用：https://app.yue.to/r/fast
+Nexa VPN 不内置节点。没有订阅的，可通过此链接注册悦通获取订阅，再导入 Nexa VPN 使用：https://app.yue.to/r/fast
 
 ## 功能
 - 三种模式：规则（国内直连/国外代理）/ 全局 / 直连，首页一键切换
@@ -27,6 +27,10 @@
 - 加密 DNS（DoH/DoT）与本地 hosts 映射（sing-box 节点真生效）
 - 事件日志：连接/切换/故障事件记录，可筛选导出
 - 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，批量测速选最快
+- 多语言 12 种：中/英/俄/西/葡/日/韩/德/法/阿拉伯/印尼/越南，跟随系统+手动切换
+- 弹窗检查更新：查 GitHub 最新 Release，有新版弹窗下载，可不再提醒本版
+- 请求列表：单条连接的域名/出口/命中规则/流量，可筛选（WireGuard 拿不到会明示）
+- 设置分四组、首次三步引导、息屏停刷新省电
 
 ## 已知边界（说实话）
 - WireGuard 域名强制代理/拒绝规则隧道层做不到（需本地DNS拦截）；sing-box 节点这些规则真生效
@@ -36,8 +40,8 @@
 - 下载测速测当前连接，逐节点下载速度需逐个连接测
 
 ## 安装（手机步骤）
-1. 把 `QingFengVPN-debug.apk`（约35MB）发到安卓手机，点开安装，允许「未知来源」
-2. 打开「清风 VPN」→「导入」粘贴配置/订阅链接，或选二维码图片
+1. 把 `NexaVPN-v4.0.apk`（约35MB）发到安卓手机，点开安装，允许「未知来源」
+2. 打开「Nexa VPN」→「导入」粘贴配置/订阅链接，或选二维码图片
 3. 首页选模式（默认规则）→ 点大圆按钮 → 系统 VPN 授权点「确定」
 
 ## 隐私与合规
@@ -48,33 +52,19 @@
 - 手动构建 `./build-manual.sh`（JDK17 + SDK build-tools 35 + kotlinc + deps 里的 tunnel/libbox/zxing）
 - 核心：WireGuard 官方 tunnel 库 + sing-box libbox（单 gomobile 核心，禁止再引入 Xray/libv2ray，go.Seq 冲突）
 
-## v2.1（2026-12-14）
-- Surge 风 UI：活动流量图、运行状态卡、网络卡、底部悬浮导航（首页/配置/代理/导入/更多）
-- 三内核：WireGuard + Xray（VLESS/VMess/Trojan/SS）+ sing-box（Hysteria2/TUIC，libbox 1.14.9 开源 fork，GPL-3.0；只带 arm64）
-- DNS：预设/自定义/DoH/DoT/分流DNS/本地 hosts 映射
-- 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，Clash proxy-groups 导入，规则可指向策略组
-- APK 78MB。安装：传到安卓手机点开安装（允许未知来源）→ 导入自己的节点/订阅 → 首页点电源授权 VPN
+## v4.0 更新内容（2026-12-17）
 
-## v3.9 更新内容（2026-12-16）
-
-模拟器精简实测 63 项关键项全过后统一修复，单元测试 120/120 通过：
-
-- Surge 导入覆盖前弹确认，不再提前覆盖原配置
-- 导出/备份不丢字段，不再静默降级
-- 删节点/策略组/hosts 加确认，防误删
-- 子页面返回键回上一页，不再直接退出 App
-- 没选节点不再先弹 VPN 授权
-- 策略组名过长重启不消失
-- 流量历史脏日期不再崩溃
-- 订阅 URL 校验加强
-- SOCKS/HTTP 节点支持补全（白名单、归一、用户名）
-- 外部 IP 查询失败不覆盖旧值
-- 日志筛选与导出一致
-- 窄屏文案挤压修复；非 arm64 设备导入页事前提示
+- 改名 Nexa VPN，新图标（竖条 N 左粉右青），包名不变可覆盖升级
+- 多语言 12 种：中/英/俄/西/葡/日/韩/德/法/阿拉伯/印尼/越南，跟随系统+手动切换
+- 弹窗检查更新：查 GitHub 最新 Release，有新版弹窗下载，可不再提醒本版
+- 请求列表：单条连接的域名/出口/命中规则/流量，可筛选（WireGuard 拿不到会明示）
+- 立体开关按键、活动图粗圆柱上下双排（上蓝下载/下橙上传）
+- 设置分四组、首次三步引导、息屏停刷新省电
+- 单测 125/125，模拟器实测；sing-box/WireGuard 真连需 arm64 真机验证，如实标注
 
 ## 界面预览
 
-![v3.9 实际界面（真实截图）](screenshots/v39-main-pages.png)
+![v4.0 实际界面（真实截图）](screenshots/v40-main-pages.png)
 
 
 
@@ -89,6 +79,7 @@
 
 | 版本号 | 更新日期 | 文件名 | Release |
 | --- | --- | --- | --- |
+| v4.0 | 2026-12-17 | NexaVPN-v4.0.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.0 |
 | v3.9 | 2026-12-16 | QingFengVPN-v3.9.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.9 |
 | v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
 | v3.7 | 2026-12-16 | QingFengVPN-v3.7.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.7 |
