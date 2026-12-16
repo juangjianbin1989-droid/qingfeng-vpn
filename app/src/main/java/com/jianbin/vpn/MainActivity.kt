@@ -98,6 +98,9 @@ class MainActivity : Activity() {
     private var rx = 0L; private var tx = 0L
     private var lastRx = 0L; private var lastTx = 0L
     private var groupFilter = "全部"
+    private val expandedSubs = mutableSetOf<String>()
+    private var statsPeriod = TrafficStats.Period.TODAY
+    private var statsGroup = TrafficStats.GroupBy.HOST
     private var logFilter = "全部"
     private var testing = false
     private var speedTesting = false
@@ -127,6 +130,10 @@ class MainActivity : Activity() {
         const val PROBE_INTERVAL_MS = 60_000L
         const val WG_HANDSHAKE_MAX_AGE_MS = 180_000L
         const val TRAFFIC_FLUSH_MS = 10_000L
+        const val EVENT_SHOW_MAX = 100
+        const val DAY_MS = 86_400_000L
+        const val POWER_DP = 96
+        const val DNS_OFF_IDX = 9
         const val TICK_SLOW_MS = 5000L
         const val RECONNECT_MAX_DELAY_SEC = 60L
         const val STARTING_FRESH_MS = 50_000L
@@ -303,12 +310,16 @@ class MainActivity : Activity() {
     }
 
     // ---- 主题（参考图：浅色柔和渐变大卡片；可切深色）----
-    // 设计令牌 v2.4 字体柔和化：8pt栅格 / 字阶 28·21·16·14·12.5·11 / 字重600·500·400 / 圆角24·16
-    private val dark get() = prefs.getBoolean("darkMode", false)
+    // 设计令牌 v3.6 文字细化（参考悦通）：字阶 20·15.5·14·12.5·11.5 / 字重550·500·450·400 / 主字深灰不用纯黑 / 圆角24·16
+    private val dark get() = when (prefs.getString("themeMode", "system")) {
+        "dark" -> true; "light" -> false
+        else -> (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES }
     private val cardBg get() = if (dark) Color.parseColor("#161E2E") else Color.WHITE
-    private val ink get() = if (dark) Color.parseColor("#E8EDF5") else Color.parseColor("#1D2939")  // 柔和墨色，不用纯黑压人
-    private val sub get() = if (dark) Color.parseColor("#9AA6B8") else Color.parseColor("#667085")
-    private val faint get() = if (dark) Color.parseColor("#5B6B82") else Color.parseColor("#98A2B3")
+    private val ink get() = if (dark) Color.parseColor("#D9E1EC") else Color.parseColor("#1F2937")  // 深灰不用纯黑；深色降亮不刺眼
+    private val sub get() = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#6B7280")
+    private val faint get() = if (dark) Color.parseColor("#64748B") else Color.parseColor("#9CA3AF")
     private val hairline get() = if (dark) Color.parseColor("#26314A") else Color.parseColor("#EAECF0")
     private val fillBg get() = if (dark) Color.parseColor("#101827") else Color.parseColor("#F2F4F7")
     private val selBg get() = if (dark) Color.parseColor("#17365E") else Color.parseColor("#E3EEFD")
@@ -497,9 +508,24 @@ class MainActivity : Activity() {
         val dayTotal = newTodayRx + newTodayTx
         if (idx >= 0) hist[idx] = "$today $dayTotal" else hist.add("$today $dayTotal")
         e.putString("trafficHist", hist.takeLast(14).joinToString("\n"))
+        val node = nodes.firstOrNull { it.id == connectedNodeId } ?: selected()
+        val entry = TrafficEntry(System.currentTimeMillis(),
+            node?.endpoint?.substringBeforeLast(":") ?: "未知主机",
+            mode().label + " · " + currentGroup().name, networkType(), dr, dt)
+        val log = (prefs.getString("trafficLog", "") ?: "").lines()
+            .filter { it.isNotBlank() }.toMutableList()
+        log.add(entry.serialize())
+        e.putString("trafficLog", log.takeLast(2000).joinToString("\n"))
         e.apply()
     }
+    private fun recordEvent(msg: String) {
+        val log = (prefs.getString("eventLog", "") ?: "").lines()
+            .filter { it.isNotBlank() }.toMutableList()
+        log.add(EventLog.Event(System.currentTimeMillis(), EventLog.levelOf(msg), msg).serialize())
+        prefs.edit().putString("eventLog", log.takeLast(500).joinToString("\n")).apply()
+    }
     private fun addHistory(s: String) {
+        recordEvent(s)
         val old = prefs.getString("history", "") ?: ""
         val t = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
         prefs.edit().putString("history", ("$t  $s\n" + old).lines().take(50).joinToString("\n")).apply()
@@ -528,21 +554,27 @@ class MainActivity : Activity() {
         letterSpacing = when {  // 柔和 tracking：大字只微微收紧、小字略放宽，不挤不硬
             size >= 24f -> -0.012f; size >= 18f -> -0.008f; size >= 16f -> -0.004f
             size >= 14f -> -0.001f; size <= 11f -> 0.012f; else -> 0.002f }
-        setLineSpacing(0f, when { size >= 18f -> 1.18f; size >= 16f -> 1.28f; else -> 1.42f })
+        setLineSpacing(0f, when { size >= 20f -> 1.22f; size >= 16f -> 1.32f; else -> 1.45f })
         includeFontPadding = false
     }
-    /** 柔和字阶：旧字号统一收小一档（34→28、24→21、20→18、17→16、15→14、13→12.5，11为下限不缩） */
+    /** 细字阶 v3.6（参考悦通）：品牌34→26、大数字28→24、页面标题24→20、数值20→17、
+     *  节点名19→16、区块标题17→15.5、卡片标题16→15、正文15→14、次要13→12.5、标签12→11.5 */
     private fun softSize(size: Float): Float = when {
-        size >= 34f -> 28f; size >= 28f -> 24f; size >= 27f -> 23f; size >= 24f -> 21f
-        size >= 20f -> 18f; size >= 19f -> 17f; size >= 17f -> 16f; size >= 16f -> 15f
-        size >= 15f -> 14f; size >= 14f -> 13f; size >= 13f -> 12.5f; size >= 12f -> 11.5f
+        size >= 34f -> 26f; size >= 28f -> 24f; size >= 27f -> 22f; size >= 24f -> 20f
+        size >= 20f -> 17f; size >= 19f -> 16f; size >= 17f -> 15.5f; size >= 16f -> 15f
+        size >= 15f -> 14f; size >= 14f -> 13.5f; size >= 13f -> 12.5f; size >= 12f -> 11.5f
         else -> size }
     private fun tv(s: String, size: Float = 15f, color: Int = ink, bold: Boolean = false): TextView =
         TextView(this).apply {
             val soft = softSize(size)
             text = s; textSize = soft; setTextColor(color)
-            // 字重整体降一档：大标题600、标签500、正文400（柔和不粗暴）
-            surgeFont(if (bold) (if (soft >= 18f) 600 else 500) else 400, soft)
+            // 字重细化 v3.6：页面标题/大数字550半粗、卡片标题500、小标签450、正文400，不用粗黑
+            surgeFont(when {
+                !bold -> 400
+                soft >= 20f -> 550
+                soft >= 15f -> 500
+                else -> 450
+            }, soft)
         }
     private fun rounded(fill: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(fill); cornerRadius = dp(radius).toFloat()
@@ -567,12 +599,12 @@ class MainActivity : Activity() {
     private fun whiteCard(radius: Int = 24) = card(radius)
     /** 柔和色块图标（低饱和底+小图形，不再用高饱和渐变） */
     private fun iconTile(emoji: String, idx: Int, size: Int = 56): TextView = TextView(this).apply {
-        text = emoji; textSize = if (size >= 64) 23f else 20f; gravity = Gravity.CENTER; surgeFont(500, textSize)
+        text = emoji; textSize = if (size >= 64) 21f else 18f; gravity = Gravity.CENTER; surgeFont(450, textSize)
         background = rounded(Color.parseColor((if (dark) tileTintsDark else tileTints)[idx % 6]), 16)
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { rightMargin = dp(14) }
     }
     private fun chip(s: String, active: Boolean = false, onClick: (() -> Unit)? = null): TextView = TextView(this).apply {
-        text = s; textSize = 12.5f; gravity = Gravity.CENTER; surgeFont(500, 12.5f)
+        text = s; textSize = 12f; gravity = Gravity.CENTER; surgeFont(450, 12f)
         setTextColor(when { active -> blue; onClick != null -> blue; else -> sub })
         val bgd = rounded(if (active) selBg else chipBg, 999)
         background = if (onClick != null) pressable(bgd, 999) else bgd
@@ -581,7 +613,7 @@ class MainActivity : Activity() {
         if (onClick != null) setOnClickListener { onClick() }
     }
     private fun pillButton(s: String, primary: Boolean = true, onClick: () -> Unit): Button = Button(this).apply {
-        text = s; textSize = 15f; isAllCaps = false; surgeFont(500, 15f)
+        text = s; textSize = 14.5f; isAllCaps = false; surgeFont(500, 14.5f)
         setTextColor(if (primary) Color.WHITE else ink)
         background = pressable(if (primary) rounded(blue, 16) else rounded(cardBg, 16, hairline), 16)
         elevation = 0f; stateListAnimator = null
@@ -752,6 +784,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 background = if (sel) pressable(rounded(selBg, 22), 22) else null
                 setPadding(0, dp(7), 0, dp(6))
+                contentDescription = label
                 setOnClickListener { if (tab == i) scrollView?.smoothScrollTo(0, 0) else { tab = i; buildRoot() } }
             }
             cell.addView(IconView(icon, if (sel) blue else faint, 23))
@@ -766,7 +799,8 @@ class MainActivity : Activity() {
         val keepY = scrollView?.scrollY ?: 0
         content.removeAllViews()
         content.setPadding(dp(20), dp(28), dp(20), dp(12))
-        when (tab) { 0 -> home(); 1 -> rulesTab(); 2 -> nodesTab(); 3 -> importTab(); else -> settingsTab() }
+        when (tab) { 0 -> home(); 1 -> rulesTab(); 2 -> nodesTab(); 3 -> importTab()
+            5 -> statsTab(); 6 -> eventsTab(); else -> settingsTab() }
         if (keepY > 0) scrollView?.post { scrollView?.scrollTo(0, keepY) }
     }
     private fun fmtRate(bps: Long): String = when {
@@ -828,17 +862,27 @@ class MainActivity : Activity() {
         status.addView(stCol, LinearLayout.LayoutParams(0, -2, 1f))
         val power = FrameLayout(this).apply {
             background = pressable(GradientDrawable().apply { shape = GradientDrawable.OVAL
-                setColor(if (connected) selBg else cardBg)
-                setStroke(hair(), if (connected) blue else hairline) }, 999)
+                setColor(when { connected -> green; connecting -> amber; else -> cardBg })
+                setStroke(dp(3), when { connected -> green; connecting -> amber; else -> hairline }) }, 999)
             elevation = dp(2).toFloat()
             outlineAmbientShadowColor = if (dark) Color.BLACK else Color.parseColor("#D6DEE9")
             outlineSpotShadowColor = outlineAmbientShadowColor
             contentDescription = if (connected) "断开连接" else "一键连接"
             setOnClickListener { toggle() }
-            addView(IconView("power", if (connected) blue else sub, 30),
+            addView(IconView("power", if (connected || connecting) Color.WHITE else sub, 44),
                 FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
-        status.addView(power, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val powerCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL }
+        powerCol.addView(power, LinearLayout.LayoutParams(dp(POWER_DP), dp(POWER_DP)))
+        powerCol.addView(tv(when { connected -> "已连接 · 点按断开"
+            connecting -> "连接中… · 点按取消"; else -> "已断开 · 点按连接" },
+            13f, when { connected -> green; connecting -> amber; else -> sub }, true))
+        val curNode = nodes.firstOrNull { it.id == connectedNodeId } ?: selected()
+        if (connected && curNode != null) powerCol.addView(tv(
+            curNode.name + if (curNode.latencyMs >= 0) " · ${curNode.latencyMs} ms" else "",
+            12f, sub))
+        status.addView(powerCol)
         content.addView(status)
 
         // 活动卡
@@ -966,6 +1010,46 @@ class MainActivity : Activity() {
         val (localIp, gateway) = localIpAndGateway()
         net.addView(tv("本地 IP  $localIp        网关  $gateway", 13f, sub))
         content.addView(net)
+        val dash = whiteCard()
+        dash.addView(tv("仪表盘", 17f, sub, true))
+        val extIp = prefs.getString("extIpInfo", "点此检测外部IP") ?: ""
+        dash.addView(tv("外部IP：$extIp", 14f, ink))
+        val entries = (prefs.getString("trafficLog", "") ?: "").lines()
+            .mapNotNull { TrafficEntry.parse(it) }
+        val todayRows = TrafficStats.aggregate(entries, TrafficStats.Period.TODAY,
+            TrafficStats.GroupBy.POLICY)
+        val monthRows = TrafficStats.aggregate(entries, TrafficStats.Period.THIS_MONTH,
+            TrafficStats.GroupBy.POLICY)
+        dash.addView(tv("流量 今天 ${fmt(todayRows.sumOf { it.total })}" +
+            " · 本月 ${fmt(monthRows.sumOf { it.total })}", 14f, sub))
+        val hours = IntArray(24)
+        entries.filter { System.currentTimeMillis() - it.ts < DAY_MS }
+            .forEach { hours[java.util.Calendar.getInstance()
+                .apply { timeInMillis = it.ts }.get(java.util.Calendar.HOUR_OF_DAY)] +=
+                ((it.down + it.up) / 1048576).toInt() }
+        val maxH = maxOf(1, hours.max())
+        dash.addView(tv("24小时 " + hours.joinToString("") {
+            " ▁▂▃▄▅▆▇█"[minOf(8, it * 8 / maxH)].toString() }, 13f, blue))
+        val dohOn = (prefs.getString("doh", "") ?: "").isNotBlank()
+        dash.addView(tv("DNS：${dnsLabel()} · " +
+            if (dohOn) "已加密 DoH" else "未加密（设置里开加密DNS）", 13f,
+            if (dohOn) green else sub))
+        dash.setOnClickListener {
+            toast("正在检测外部IP…")
+            thread {
+                val info = runCatching {
+                    val conn = java.net.URL("https://ipapi.co/json/").openConnection()
+                        as java.net.HttpURLConnection
+                    conn.connectTimeout = 8000; conn.readTimeout = 8000
+                    val body = conn.inputStream.bufferedReader().readText()
+                    val j = org.json.JSONObject(body)
+                    "${j.optString("ip")} · ${j.optString("country_name")} · ${j.optString("org")}"
+                }.getOrDefault("检测失败，稍后再试")
+                prefs.edit().putString("extIpInfo", info).apply()
+                runOnUiThread { render() }
+            }
+        }
+        content.addView(dash)
 
         // 当前节点
         val c = whiteCard()
@@ -1015,12 +1099,11 @@ class MainActivity : Activity() {
     @Suppress("ReturnCount")
 private fun setMode(m: ProxyMode) {
         if (disconnecting) { toast("正在断开，稍后再切换模式"); return }
-        if (connecting) { toast("连接中不能切模式，先取消连接或等连上再切"); return }
         if (mode() == m) return
         prefs.edit().putString("mode", m.name).apply()
         LogStore.add("切换模式：${m.label}")
         if (m == ProxyMode.DIRECT && connected) { disconnect(); toast("直连模式：已断开代理") }
-        else if (connected) { toast("模式已切换，正在重连生效…"); reconnect() }
+        else if (connected || connecting) { toast("模式已切换，正在重连生效…"); reconnect(effectiveNode()) }
         render()
     }
 
@@ -1125,7 +1208,7 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
     private fun failoverOrStop(node: NodeConfig, tried: Set<String>, myAttempt: Int,
                                reason: String) {
         val failover = prefs.getBoolean("failover", false) ||
-            currentGroup().type == GroupType.FALLBACK
+            currentGroup().type in listOf(GroupType.FALLBACK, GroupType.SMART)
         val next = if (failover) effectiveNode(tried + node.id) else null
         disconnecting = true
         thread {
@@ -1187,7 +1270,7 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
             }
         }
     }
-    private fun reconnect() {
+    private fun reconnect(target: NodeConfig? = null) {
         if (disconnecting) return
         manualDisconnect = true
         val myAttempt = ++attemptId
@@ -1210,9 +1293,21 @@ override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) 
                 }
                 disconnectUnconfirmed = false
                 CoreState.write(this, false)
-                doConnect()
+                doConnect(target)
             }
         }
+    }
+    /** 热切换：连接中点新节点自动断开重连，无需手动断开（Surge/小火箭行为） */
+    private fun switchTo(n: NodeConfig) {
+        if (disconnecting) { toast("正在切换/断开，稍后再点"); return }
+        if ((connected || connecting) && n.id == connectedNodeId) { toast("已连接 ${n.name}"); return }
+        selectedId = n.id; saveNodes()
+        prefs.edit().putString("selectedGroup", "单独选节点").apply()
+        if (connected || connecting) {
+            toast("正在切换到 ${n.name}…")
+            LogStore.add("热切换到 ${n.name}")
+            flushTraffic(); reconnect(n)
+        } else render()
     }
     @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
 private fun doConnect(attemptNode: NodeConfig? = null,
@@ -1581,6 +1676,77 @@ private fun doConnect(attemptNode: NodeConfig? = null,
     }
 
     // ---------- 节点 ----------
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod")
+    private fun subscriptionSection() {
+        // 订阅分组：按订阅链接展开/收起，展开可测速排序
+        val subGroups = mutableListOf<Pair<String, List<NodeConfig>>>()
+        subUrls().forEachIndexed { i, url ->
+            val sid = subSourceId(url)
+            val members = nodes.filter { it.source == sid ||
+                (i == 0 && (it.source == "subscription" ||
+                    (it.source.isEmpty() && it.group == "订阅"))) }
+            val host = runCatching { java.net.URI(url).host ?: url }.getOrDefault(url)
+            subGroups.add("订阅${i + 1} · $host" to members)
+        }
+        val manualNodes = nodes.filter { n -> subGroups.none { g -> g.second.any { it.id == n.id } } }
+        if (manualNodes.isNotEmpty()) subGroups.add("手动导入" to manualNodes)
+        if (subGroups.isNotEmpty()) {
+            content.addView(sectionTitle("订阅分组"))
+            subGroups.forEach { (label, members) ->
+                val expanded = label in expandedSubs
+                val head = whiteCard()
+                head.addView(tv((if (expanded) "▾ " else "▸ ") + label +
+                    "（${members.size} 个节点）", 16f, ink, true))
+                val subIdx = label.substringAfter("订阅").substringBefore(" ").toIntOrNull()
+                if (subIdx != null && subIdx in 1..subUrls().size) {
+                    val url = subUrls()[subIdx - 1]
+                    val info = SubUserinfo.parse(
+                        prefs.getString("subUserinfo_${subSourceId(url)}", null)
+                            ?: if (subIdx == 1) prefs.getString("subUserinfo", null) else null)
+                    head.addView(tv(info?.label() ?: "流量：未知（更新订阅后刷新）",
+                        13f, if (info?.isLow() == true) red else sub, info?.isLow() == true))
+                }
+                head.setOnClickListener {
+                    if (expanded) expandedSubs.remove(label) else expandedSubs.add(label)
+                    render()
+                }
+                content.addView(head)
+                if (expanded) {
+                    val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    btnRow.addView(chip("测速本组") { batchLatency(members) })
+                    btnRow.addView(chip("按延迟排序") {
+                        val sorted = SpeedMath.sortByLatency(members)
+                        val ids = members.map { it.id }.toSet()
+                        nodes = (sorted + nodes.filter { it.id !in ids }).toMutableList()
+                        saveNodes(); render(); toast("本组已按延迟排序")
+                    })
+                    btnRow.addView(chip("按速度排序") {
+                        val sorted = members.sortedByDescending { it.speedMbps }
+                        val ids = members.map { it.id }.toSet()
+                        nodes = (sorted + nodes.filter { it.id !in ids }).toMutableList()
+                        saveNodes(); render(); toast("本组已按速度排序")
+                    })
+                    content.addView(btnRow)
+                    members.forEach { n ->
+                        val row = whiteCard()
+                        val stale = n.latencyMs >= 0 && SpeedMath.freshLatency(n) < 0
+                        row.addView(tv((if (n.id == selected()?.id) "● " else "") + n.name +
+                            "  " + when {
+                                n.latencyMs >= 0 -> "${n.latencyMs} ms" + if (stale) " 过期" else ""
+                                else -> "—"
+                            } + if (n.speedMbps > 0) " · " + SpeedMath.fmtMbps(n.speedMbps) else "",
+                            15f, if (stale) red else ink, true))
+                        row.addView(tv(n.protocol.uppercase() + " · " + n.endpoint, 12f, sub))
+                        row.setOnClickListener { switchTo(n) }
+                        row.setOnLongClickListener { nodeMenu(n); true }
+                        content.addView(row)
+                    }
+                    if (members.isEmpty()) content.addView(tv("该订阅暂无节点，点更新订阅拉取", 13f, sub))
+                }
+            }
+        }
+
+    }
     private fun nodesTab() {
         val hero = gradCard(1)
         hero.addView(rowOf(
@@ -1596,22 +1762,39 @@ private fun doConnect(attemptNode: NodeConfig? = null,
         chips.addView(chip("选最快") { pickFastest() })
         hero.addView(chips)
         content.addView(hero)
+        content.addView(sectionTitle("策略模式"))
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        ProxyMode.values().forEach { m ->
+            modeRow.addView(chip((if (mode() == m) "✓ " else "") + m.label, mode() == m) { setMode(m) })
+        }
+        content.addView(modeRow)
+        content.addView(tv(mode().desc + " · 连接中切换自动重连生效", 12f, sub))
+        content.addView(spacer(8))
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun act(label: String, fn: () -> Unit) = TextView(this).apply {
-            text = label; gravity = Gravity.CENTER; textSize = 13f; setTextColor(ink); surgeFont(500, 13f)
+            text = label; gravity = Gravity.CENTER; textSize = 12.5f; setTextColor(ink); surgeFont(450, 12.5f)
             background = pressable(rounded(cardBg, 16, hairline), 16)
             setPadding(dp(6), dp(14), dp(6), dp(14))
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8); bottomMargin = dp(12) }
             setOnClickListener { fn() }
         }
         actions.addView(act(if (speedTesting) "测速中…" else "下载测速") { downloadSpeed() })
-        actions.addView(act("按延迟排序") { nodes = SpeedMath.sortByLatency(nodes).toMutableList(); saveNodes(); render(); toast("已按延迟排序") })
+        actions.addView(act("排序") {
+            AlertDialog.Builder(this).setTitle("节点排序")
+                .setItems(arrayOf("按延迟（低→高）", "按速度（高→低）", "按名称")) { _, w ->
+                    nodes = when (w) {
+                        0 -> SpeedMath.sortByLatency(nodes)
+                        1 -> nodes.sortedByDescending { it.speedMbps }
+                        else -> nodes.sortedBy { it.name }
+                    }.toMutableList(); saveNodes(); render(); toast("已排序")
+                }.show()
+        })
         actions.addView(act("更新订阅") { updateSubscription(manual = true) })
         content.addView(actions)
 
         // 策略组
-        content.addView(sectionTitle("策略组"))
+        content.addView(sectionTitle("节点选择方式"))
         val groupScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         val groupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         allGroups().forEach { g ->
@@ -1622,10 +1805,11 @@ private fun doConnect(attemptNode: NodeConfig? = null,
                 background = pressable(rounded(if (sel) selBg else cardBg, 20, if (sel) blue else hairline), 20)
                 layoutParams = LinearLayout.LayoutParams(dp(168), -2).apply { rightMargin = dp(10); bottomMargin = dp(12) }
                 setOnClickListener {
-                    if (connected || connecting) toast("已连接/连接中不能换策略组，先断开")
+                    if (disconnecting) toast("正在切换，稍后再点")
                     else {
                         prefs.edit().putString("selectedGroup", g.name).apply()
-                        toast("策略组：${g.name}（${g.type.desc}）"); render()
+                        toast("选择方式：${g.name}（${g.type.desc}）")
+                        if (connected || connecting) { flushTraffic(); reconnect(effectiveNode()) } else render()
                     }
                 }
                 setOnLongClickListener { groupMenu(g); true }
@@ -1649,6 +1833,7 @@ private fun doConnect(attemptNode: NodeConfig? = null,
         content.addView(groupScroll)
         content.addView(tv("长按策略组：测成员延迟 / 删除（内置组不可删）", 11f, faint))
 
+        subscriptionSection()
         // 分组筛选
         val groups = listOf("全部", "★ 收藏") + nodes.map { it.group }.distinct()
         if (groups.size > 2) {
@@ -1675,18 +1860,18 @@ private fun doConnect(attemptNode: NodeConfig? = null,
             if (n.speedMbps > 0) tagRow.addView(chip(SpeedMath.fmtMbps(n.speedMbps)))
             col.addView(tagRow)
             c.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-            val latColor = when { n.latencyMs in 0..119 -> green; n.latencyMs in 120..300 -> amber; n.latencyMs > 300 -> red; else -> faint }
+            val stale = n.latencyMs >= 0 && SpeedMath.freshLatency(n) < 0
+            val latColor = when {
+                stale -> red; n.latencyMs in 0..119 -> green
+                n.latencyMs in 120..300 -> amber; n.latencyMs > 300 -> red
+                else -> faint }
             c.addView(tv(when {
-                SpeedMath.freshLatency(n) >= 0 -> "${n.latencyMs} ms"
-                n.latencyMs >= 0 -> "过期"
+                n.latencyMs >= 0 -> "${n.latencyMs} ms" + if (stale) " 过期" else ""
                 n.protocol in listOf("wireguard", "hysteria2", "tuic") -> "UDP"
                 else -> "—"
             }, 15f, latColor, true))
             c.addView(IconView("chevR", faint, 18).apply { layoutParams = LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) } })
-            c.setOnClickListener {
-                if (!connected && !connecting) { selectedId = n.id; saveNodes(); render() }
-                else toast("已连接/连接中不能换节点，先断开")
-            }
+            c.setOnClickListener { switchTo(n) }
             c.setOnLongClickListener { nodeMenu(n); true }
             content.addView(c)
         }
@@ -1806,11 +1991,11 @@ private fun nodeMenu(n: NodeConfig) {
             System.currentTimeMillis() - start
         } catch (e: Exception) { -1 }
     }
-    private fun batchLatency() {
+    private fun batchLatency(target: List<NodeConfig>? = null) {
         if (nodes.isEmpty()) { toast("还没有节点，先去「导入」添加"); return }
         if (testing) { toast("正在测延迟，测完再点"); return }
         testing = true; render(); toast("正在批量测延迟…（TCP连通延迟）")
-        val snapshot = nodes.toList()
+        val snapshot = (target ?: nodes).toList()
         val pool = Executors.newFixedThreadPool(8)
         val latch = java.util.concurrent.CountDownLatch(snapshot.size)
         val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -1838,9 +2023,8 @@ private fun nodeMenu(n: NodeConfig) {
             toast("没有新鲜延迟数据：先批量测延迟（UDP节点连接成功后回填，过期需重测）")
             return
         }
-        if (connected || connecting) { toast("已连接/连接中不能换节点，先断开"); return }
-        selectedId = best.id; saveNodes(); render()
         toast("已选最快：${best.name}（${best.latencyMs}ms）")
+        switchTo(best)
     }
     @Suppress("MagicNumber", "CyclomaticComplexMethod", "LongMethod")
     private fun downloadSpeed() {
@@ -1970,7 +2154,7 @@ private fun nodeMenu(n: NodeConfig) {
         val c = whiteCard()
         c.addView(tv("出站模式", 17f, blue, true))
         c.addView(spacer(8))
-        listOf(ProxyMode.DIRECT to "直接连接", ProxyMode.GLOBAL to "全局代理", ProxyMode.RULE to "规则模式").forEach { (m, label) ->
+        listOf(ProxyMode.RULE to "智能分流", ProxyMode.GLOBAL to "全局代理", ProxyMode.DIRECT to "全部直连").forEach { (m, label) ->
             val sel = mode() == m
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1985,7 +2169,7 @@ private fun nodeMenu(n: NodeConfig) {
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             col.addView(tv(label, 17f, ink, true))
             if (sel) col.addView(tv(when (m) {
-                ProxyMode.RULE -> "由规则决定每个请求如何处理。"
+                ProxyMode.RULE -> "国内直连，油管/X/Telegram等国外走代理。"
                 ProxyMode.GLOBAL -> "全部流量走代理。"
                 ProxyMode.DIRECT -> "不走代理，直接上网。"
             }, 13f, sub))
@@ -2030,10 +2214,23 @@ private fun nodeMenu(n: NodeConfig) {
         }
     private fun hostsDialog() {
         val hosts = hostMappings().toMutableList()
-        val items = (hosts.map { "${it.first} → ${it.second}（点按删除）" } + listOf("＋ 添加映射")).toTypedArray()
+        val items = (hosts.map { "${it.first} → ${it.second}（点按删除）" } +
+            listOf("＋ 添加映射", "添加预置示例", "按域名排序")).toTypedArray()
         AlertDialog.Builder(this).setTitle("本地 DNS 映射（hosts）")
             .setItems(items) { _, which ->
-                if (which == hosts.size) {
+                if (which == hosts.size + 1) {
+                    val preset = listOf("*.weixin.com" to "119.29.29.29",
+                        "*testflight.apple.com" to "8.8.4.4")
+                    preset.forEach { pr -> if (hosts.none { it.first == pr.first }) hosts.add(pr) }
+                    prefs.edit().putString("hosts",
+                        hosts.joinToString("\n") { "${it.first}=${it.second}" }).apply()
+                    toast("已添加预置示例"); render()
+                } else if (which == hosts.size + 2) {
+                    hosts.sortBy { it.first }
+                    prefs.edit().putString("hosts",
+                        hosts.joinToString("\n") { "${it.first}=${it.second}" }).apply()
+                    toast("已按域名排序"); render()
+                } else if (which == hosts.size) {
                     val et = EditText(this).apply { hint = "域名=IP，如 router.local=192.168.1.1"; textSize = 14f; surgeFont(400, 14f) }
                     AlertDialog.Builder(this).setTitle("添加映射").setView(et)
                         .setPositiveButton("添加") { _, _ ->
@@ -2232,6 +2429,44 @@ private fun importTab() {
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
             runCatching { startActivityForResult(intent, 1002) }.onFailure { toast("打不开图片选择器") }
         })
+        content.addView(sectionTitle("文本配置（Surge）"))
+        val cfgName = prefs.getString("configName", "默认配置") ?: "默认配置"
+        content.addView(tv("当前配置：$cfgName · 代理 ${nodes.size}" +
+            " · 策略组 ${allGroups().size} · 规则 ${customRules().size}", 14f, ink, true))
+        content.addView(pillButton("粘贴Surge配置文本导入", primary = false) {
+            val rawText = cfgInput.text.toString()
+            val parsed = SurgeConfig.parse(rawText)
+            if (parsed.errors.isNotEmpty() && parsed.nodes.isEmpty())
+                toast("语法错误：" + parsed.errors.first())
+            else {
+                if (parsed.errors.isNotEmpty()) toast("部分行有误：" + parsed.errors.first())
+                val hist = (prefs.getString("configHistory", "") ?: "").lines()
+                    .filter { it.isNotBlank() }.toMutableList()
+                hist.add(SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date()) +
+                    " 导入Surge配置 ${parsed.nodes.size}节点")
+                prefs.edit().putString("configHistory",
+                    hist.takeLast(20).joinToString("\n")).apply()
+                if (parsed.rules.isNotEmpty()) saveRules(parsed.rules)
+                if (parsed.groups.isNotEmpty()) saveGroups(parsed.groups.filter { !it.builtin })
+                importWithConfirm(rawText, parsed.nodes, parsed.groups, "Surge文本导入")
+            }
+        })
+        content.addView(pillButton("导出当前配置为Surge文本（复制）", primary = false) {
+            val text = SurgeConfig.export(nodes, allGroups(), customRules())
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(sensitiveClip("qingfeng-surge", text))
+            toast("已复制Surge配置文本（${text.length}字，含节点凭据别发给别人）")
+        })
+        content.addView(pillButton("重命名当前配置", primary = false) {
+            val input = input("配置名称").apply { setText(cfgName) }
+            AlertDialog.Builder(this).setTitle("重命名配置").setView(input)
+                .setPositiveButton("保存") { _, _ ->
+                    prefs.edit().putString("configName",
+                        input.text.toString().ifBlank { "默认配置" }).apply(); render()
+                }.setNegativeButton("取消", null).show()
+        })
+        val cfgHist = prefs.getString("configHistory", "") ?: ""
+        if (cfgHist.isNotBlank()) content.addView(tv("历史版本\n$cfgHist", 13f, sub))
         content.addView(pillButton("导出配置备份（复制）", primary = false) {
             if (nodes.isEmpty()) { toast("还没有节点可导出"); return@pillButton }
             val rulesB64 = android.util.Base64.encodeToString(
@@ -2471,6 +2706,68 @@ private fun updateSubscription(manual: Boolean) {
 
     // ---------- 设置 ----------
     @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private var eventsWarnOnly = false
+    private fun eventsTab() {
+        val hero = gradCard(4)
+        hero.addView(tv("事件", 13f, blue, true))
+        hero.addView(tv("事件日志", 24f, ink, true))
+        hero.addView(tv("本地记录，不外传", 13f, sub))
+        content.addView(hero)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(chip("全部事件", !eventsWarnOnly) { eventsWarnOnly = false; render() })
+        row.addView(chip("警告", eventsWarnOnly) { eventsWarnOnly = true; render() })
+        content.addView(row)
+        val events = (prefs.getString("eventLog", "") ?: "").lines()
+            .mapNotNull { EventLog.parse(it) }.reversed()
+        val shown = EventLog.filter(events, eventsWarnOnly)
+        if (shown.isEmpty()) content.addView(emptyCard("暂无事件", "连接/切换/订阅更新后这里显示。") {})
+        shown.take(EVENT_SHOW_MAX).forEach { e ->
+            val c = whiteCard()
+            val t = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault()).format(Date(e.ts))
+            val label = when (e.level) { EventLog.Level.INFO -> "信息"
+                EventLog.Level.STATE -> "状态"; EventLog.Level.WARN -> "警告"
+                EventLog.Level.ERROR -> "错误" }
+            c.addView(tv("$label · $t", 13f,
+                if (e.level == EventLog.Level.ERROR || e.level == EventLog.Level.WARN) red else blue, true))
+            c.addView(tv(e.msg, 15f, ink))
+            content.addView(c)
+        }
+    }
+    private fun statsTab() {
+        val hero = gradCard(1)
+        hero.addView(tv("流量统计", 13f, blue, true))
+        hero.addView(tv("统计日志", 24f, ink, true))
+        hero.addView(tv("只存本机，不外传 · 主机为节点主机", 13f, sub))
+        content.addView(hero)
+        val prow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(TrafficStats.Period.TODAY to "今天",
+            TrafficStats.Period.THIS_MONTH to "本月",
+            TrafficStats.Period.LAST_MONTH to "上月").forEach { (p, label) ->
+            prow.addView(chip(label, statsPeriod == p) { statsPeriod = p; render() })
+        }
+        content.addView(prow)
+        val grow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(TrafficStats.GroupBy.HOST to "主机",
+            TrafficStats.GroupBy.POLICY to "策略",
+            TrafficStats.GroupBy.IFACE to "网络接口").forEach { (g, label) ->
+            grow.addView(chip(label, statsGroup == g) { statsGroup = g; render() })
+        }
+        content.addView(grow)
+        val entries = (prefs.getString("trafficLog", "") ?: "").lines()
+            .mapNotNull { TrafficEntry.parse(it) }
+        val rows = TrafficStats.aggregate(entries, statsPeriod, statsGroup)
+        if (rows.isEmpty()) {
+            content.addView(emptyCard("暂无统计", "连接使用后这里按流量降序显示。") {})
+        }
+        rows.forEach { r ->
+            val c = whiteCard()
+            c.addView(tv(r.key, 16f, ink, true))
+            c.addView(tv("${r.requests} 次 · 总 ${fmt(r.total)} · ↓ ${fmt(r.down)} · ↑ ${fmt(r.up)}",
+                14f, sub))
+            content.addView(c)
+        }
+    }
+@Suppress("LongMethod")
 private fun settingsTab() {
         val hero = gradCard(4)
         hero.addView(rowOf(
@@ -2482,9 +2779,17 @@ private fun settingsTab() {
             iconBadge("gear", 4, 64)))
         content.addView(hero)
 
-        content.addView(switchRow("深色模式", "moon", 4, "护眼深色界面", dark) {
-            prefs.edit().putBoolean("darkMode", it).apply(); buildRoot()
+        content.addView(navRow("外观", "moon", 4,
+            when (prefs.getString("themeMode", "system")) {
+                "dark" -> "始终深色"; "light" -> "始终浅色"; else -> "跟随系统" }) {
+            AlertDialog.Builder(this).setTitle("外观")
+                .setItems(arrayOf("跟随系统", "始终浅色", "始终深色")) { _, w ->
+                    prefs.edit().putString("themeMode",
+                        listOf("system", "light", "dark")[w]).apply(); buildRoot()
+                }.show()
         })
+        content.addView(navRow("事件日志", "list", 2, "全部事件 / 警告筛选") { tab = 6; buildRoot() })
+        content.addView(navRow("流量统计", "chart", 1, "今天/本月/上月 · 主机/策略/接口") { tab = 5; buildRoot() })
         content.addView(navRow("DNS 设置", "compass", 2, dnsLabel()) { dnsDialog() })
         content.addView(switchRow("IPv6", "globe", 1, "默认关：只用 IPv4（节点多无 IPv6 出口，开了可能没网）；TUN 仍抓 IPv6 防泄漏", prefs.getBoolean("ipv6", false)) {
             prefs.edit().putBoolean("ipv6", it).apply(); if (connected) toast("重连后生效")
@@ -2547,7 +2852,8 @@ private fun settingsTab() {
         val keys = listOf("system", "cloudflare", "google", "ali", "dnspod", "custom")
         val labels = arrayOf("跟随节点配置", "Cloudflare 1.1.1.1（防DNS泄漏）", "Google 8.8.8.8",
             "阿里 223.5.5.5", "DNSPod 119.29.29.29", "自定义 DNS 服务器…",
-            "加密DNS DoH…", "加密DNS DoT…",
+            "加密DNS DoH：Cloudflare", "加密DNS DoH：Google", "加密DNS DoH：阿里",
+            "加密DNS DoQ：阿里", "加密DNS DoH：腾讯doh.pub", "关闭加密DNS",
             "分流DNS：${if (prefs.getBoolean("dnsSplit", true)) "开（国内域名走国内DNS）" else "关"}")
         AlertDialog.Builder(this).setTitle("DNS 服务器")
             .setItems(labels) { _, which ->
@@ -2565,17 +2871,18 @@ private fun settingsTab() {
                             render(); if (connected) toast("DNS 已保存，重连后生效")
                         }
                     }
-                    which == 6 -> textDialog("加密DNS DoH（留空关闭）", prefs.getString("doh", "") ?: "https://cloudflare-dns.com/dns-query") { v ->
-                        val err = DnsValidate.validateDoh(v)
-                        if (err != null) toast(err)
-                        else { prefs.edit().putString("doh", v.trim()).apply(); render()
-                            if (connected) toast("DoH 已保存，重连后生效（sing-box）") }
+                    which in 6..10 -> {
+                        val url = listOf("https://cloudflare-dns.com/dns-query",
+                            "https://dns.google/dns-query",
+                            "https://dns.alidns.com/dns-query",
+                            "quic://dns.alidns.com",
+                            "https://doh.pub/dns-query")[which - 6]
+                        prefs.edit().putString("doh", url).apply(); render()
+                        toast("加密DNS已开启：$url" + if (connected) "，重连后生效" else "")
                     }
-                    which == 7 -> textDialog("加密DNS DoT（留空关闭）", prefs.getString("dot", "") ?: "one.one.one.one") { v ->
-                        val err = DnsValidate.validateDot(v)
-                        if (err != null) toast(err)
-                        else { prefs.edit().putString("dot", v.trim()).apply(); render()
-                            if (connected) toast("DoT 已保存，重连后生效（sing-box）") }
+                    which == 11 -> {
+                        prefs.edit().putString("doh", "").putString("dot", "").apply(); render()
+                        toast("加密DNS已关闭")
                     }
                     else -> {
                         val now = !prefs.getBoolean("dnsSplit", true)
@@ -2638,7 +2945,7 @@ private fun settingsTab() {
                 super.onDraw(canvas)
                 val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
                 if (hist.isEmpty()) {
-                    paint.color = sub; paint.textSize = dp(14).toFloat(); paint.typeface = inter(400, 14f)
+                    paint.color = sub; paint.textSize = dp(13).toFloat(); paint.typeface = inter(400, 13f)
                     canvas.drawText("暂无流量数据，连接后统计", dp(10).toFloat(), dp(40).toFloat(), paint); return
                 }
                 val maxV = hist.maxOf { it.second }.coerceAtLeast(1)
@@ -2648,7 +2955,7 @@ private fun settingsTab() {
                     paint.color = blue
                     val left = bw * (i * 2 + 0.5f)
                     canvas.drawRoundRect(left, height - dp(44) - h, left + bw, (height - dp(44)).toFloat(), dp(8).toFloat(), dp(8).toFloat(), paint)
-                    paint.color = sub; paint.textSize = dp(11).toFloat(); paint.typeface = inter(450, 11f); paint.textAlign = android.graphics.Paint.Align.CENTER
+                    paint.color = sub; paint.textSize = dp(11).toFloat(); paint.typeface = inter(400, 11f); paint.textAlign = android.graphics.Paint.Align.CENTER
                     canvas.drawText(day, left + bw / 2, (height - dp(26)).toFloat(), paint)
                     paint.color = ink
                     canvas.drawText(fmt(v), left + bw / 2, height - dp(52) - h, paint)

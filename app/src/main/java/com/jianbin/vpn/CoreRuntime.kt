@@ -14,9 +14,9 @@ import java.util.Locale
  */
 /** 版本号单点：UA/设置页/构建脚本/gradle 都以此为准（CI 校验一致） */
 object AppVersion {
-    const val NAME = "3.4"
-    const val CODE = 34
-    const val UA = "QingFengVPN/3.4"
+    const val NAME = "3.6"
+    const val CODE = 36
+    const val UA = "QingFengVPN/3.6"
 }
 
 /** 日志脱敏：公网 IP 与域名不进日志文件（导出日志不泄节点地址） */
@@ -44,6 +44,9 @@ object LogRedact {
 object SubUserinfo {
     data class Info(val upload: Long, val download: Long,
                     val total: Long, val expireSec: Long) {
+        fun remainingRatio(): Double =
+            if (total > 0) maxOf(0.0, (total - upload - download).toDouble() / total) else -1.0
+        fun isLow(): Boolean = remainingRatio() in 0.0..0.1
         fun label(nowSec: Long = System.currentTimeMillis() / 1000): String {
             fun fmt(b: Long): String = when {
                 b < 1024 -> "$b B"
@@ -52,8 +55,9 @@ object SubUserinfo {
                 else -> "%.2f GB".format(b / 1073741824.0)
             }
             val used = upload + download
-            val traffic = if (total > 0) "已用 ${fmt(used)} / ${fmt(total)}"
-                else "已用 ${fmt(used)}"
+            val traffic = if (total > 0)
+                "已用 ${fmt(used)} / 总量 ${fmt(total)} / 剩余 ${fmt(maxOf(0, total - used))}"
+                else "已用 ${fmt(used)} / 总量未知"
             val expiry = when {
                 expireSec <= 0 -> ""
                 expireSec < nowSec -> " · 已到期"
