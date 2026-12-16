@@ -529,5 +529,17 @@
     <ID>UseCheckOrError:SingBoxService.kt$SingBoxService.&lt;no name provided&gt;$throw IllegalStateException("分应用允许列表过滤后为空，拒绝建立TUN（防退化全应用代理）")</ID>
     <ID>WildcardImport:MainActivity.kt$import android.widget.*</ID>
     <ID>WildcardImport:SingBoxService.kt$import io.nekohasekai.libbox.*</ID>
-  </CurrentIssues>
+      <ID>MagicNumber:MainActivity.kt$MainActivity$1.22f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1.32f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$1.45f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$13.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$14.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$15.5f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$22f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$26f</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$450</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity$550</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$13</ID>
+    <ID>MagicNumber:MainActivity.kt$MainActivity.&lt;no name provided&gt;$13f</ID>
+</CurrentIssues>
 </SmellBaseline>
