@@ -310,7 +310,7 @@ class MainActivity : Activity() {
     }
 
     // ---- 主题（参考图：浅色柔和渐变大卡片；可切深色）----
-    // 设计令牌 v3.7 文字细化（参考悦通）：字阶 20·15.5·14·12.5·11.5 / 字重全部400常规不加粗 / 主字深灰不用纯黑 / 圆角24·16
+    // 设计令牌 v3.8（v3.6版式不变，只文字改小/常规不加粗/深灰）（参考悦通）：字阶 20·15.5·14·12.5·11.5 / 字重全部400常规不加粗 / 主字深灰不用纯黑 / 圆角24·16
     private val dark get() = when (prefs.getString("themeMode", "system")) {
         "dark" -> true; "light" -> false
         else -> (resources.configuration.uiMode and
@@ -810,6 +810,7 @@ class MainActivity : Activity() {
         peakTv?.text = "峰值 ↓ ${fmtRate(peakDown)}  ↑ ${fmtRate(peakUp)}"
         chartView?.invalidate()
     }
+
 
     // ---------- 首页（Surge视觉语言：浅蓝紫底、白大圆角卡、黑粗字、蓝下载橙上传） ----------
     private fun home() {
