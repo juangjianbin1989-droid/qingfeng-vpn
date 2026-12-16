@@ -3,7 +3,7 @@
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
 
 中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
-支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
+支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
 ## 订阅来源
 
@@ -23,6 +23,9 @@
   Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
 - 统计：今日/累计流量、近7天流量图表、连接历史、日志筛选
 - 快捷开关磁贴、桌面小组件、通知栏断开按钮
+- 加密 DNS（DoH/DoT）与本地 hosts 映射（sing-box 节点真生效）
+- 事件日志：连接/切换/故障事件记录，可筛选导出
+- 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，批量测速选最快
 
 ## 已知边界（说实话）
 - WireGuard 域名强制代理/拒绝规则隧道层做不到（需本地DNS拦截）；sing-box 节点这些规则真生效
@@ -50,6 +53,23 @@
 - DNS：预设/自定义/DoH/DoT/分流DNS/本地 hosts 映射
 - 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，Clash proxy-groups 导入，规则可指向策略组
 - APK 78MB。安装：传到安卓手机点开安装（允许未知来源）→ 导入自己的节点/订阅 → 首页点电源授权 VPN
+
+## v3.9 更新内容（2026-12-16）
+
+模拟器精简实测 63 项关键项全过后统一修复，单元测试 120/120 通过：
+
+- Surge 导入覆盖前弹确认，不再提前覆盖原配置
+- 导出/备份不丢字段，不再静默降级
+- 删节点/策略组/hosts 加确认，防误删
+- 子页面返回键回上一页，不再直接退出 App
+- 没选节点不再先弹 VPN 授权
+- 策略组名过长重启不消失
+- 流量历史脏日期不再崩溃
+- 订阅 URL 校验加强
+- SOCKS/HTTP 节点支持补全（白名单、归一、用户名）
+- 外部 IP 查询失败不覆盖旧值
+- 日志筛选与导出一致
+- 窄屏文案挤压修复；非 arm64 设备导入页事前提示
 
 ## 界面预览
 
