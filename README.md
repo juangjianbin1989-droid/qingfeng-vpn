@@ -53,6 +53,8 @@
 
 ## 界面预览
 
+![v3.8 全部主要页面](screenshots/v38-all-pages.png)
+
 ![v3.8 界面总览](screenshots/v38-contact-sheet.png)
 ![首页已连接](screenshots/v38-01-home-connected.png)
 
