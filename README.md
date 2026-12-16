@@ -1,3 +1,100 @@
+# Nexa VPN (Android) v4.0
+
+**[Download the latest release](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)** — every update ships as an APK in Releases. Older installers are kept, not deleted.
+
+A phone-first Android VPN client (formerly QingFeng VPN, renamed Nexa VPN; same package name, so it upgrades in place), with 12 interface languages. No built-in nodes, no nodes for sale, no data collection — your configuration stays on your phone. Bring your own subscription or nodes.
+Supported protocols: **WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP** (sing-box core + the official WireGuard library; sing-box ships arm64 only).
+
+## Traveling in China with no working internet? Read this first
+
+Many services you use at home (Google, Gmail, WhatsApp, Instagram, YouTube, ChatGPT, etc.) are blocked on Chinese networks. Hotel Wi-Fi and a Chinese SIM card are both filtered the same way, so arriving first and fixing it later often fails — app stores, VPN websites and download links may already be unreachable. Prepare **before you fly**:
+
+1. **Install a VPN client and import your subscription before departure.** Download Nexa VPN below, open **Import**, paste your subscription link, and test the connection at home. Once you are in China, the download page itself may not open.
+2. **Bring a foreign SIM or eSIM with roaming.** Roaming data from a non-Chinese carrier usually routes outside China's firewall, so your usual apps keep working without a VPN. It costs more and can be slower, but it is the most reliable backup. Check your carrier's China roaming price and data cap before you go.
+3. **Know the limits of local options.** Hotel Wi-Fi and Chinese SIMs are filtered; a Chinese SIM also needs real-name registration with your passport. Some hotels' "international" networks are still filtered — do not count on them.
+4. **Download offline essentials in advance:** offline maps (e.g. Amap/Gaode offline packs), an offline translation pack, and set up payment — Alipay and WeChat Pay both accept many foreign bank cards; add your card and verify identity before the trip, because SMS verification abroad can be unreliable. Screenshot your hotel address in Chinese for taxi drivers.
+5. **Use Nexa VPN in China:** open the app → make sure your subscription is imported (Import page) → pick **Rule mode** on the home screen (Chinese sites go direct, foreign sites go through the proxy — this keeps local apps like maps and payment fast) → tap the round power button → allow the system VPN permission. If one node is slow, switch nodes on the Proxy page or run a batch latency test and pick the fastest.
+6. **No subscription yet?** Nexa VPN includes no nodes. You can get a subscription here and import it into the app: https://app.yue.to/r/fast
+
+Honest limits: no tool can guarantee access — networks and blocking rules change, and connections can be slow or drop. Keep the roaming SIM as a backup, and follow local laws and regulations during your stay. The developer is not responsible for misuse.
+
+## Where to get a subscription
+
+Nexa VPN includes no nodes. If you have no subscription, you can register for one through the link in the travel guide above, then import it into Nexa VPN.
+
+## Features
+- Three modes: Rule (China direct / abroad via proxy) / Global / Direct, one tap on the home screen
+- Rules: built-in China domain + IP lists, custom rules (domain suffix / keyword / IP range → direct / proxy / reject), rule testing
+  - sing-box nodes do real split routing with built-in geoip-cn/geosite-cn rule sets; WireGuard excludes China ranges via AllowedIPs
+- Node speed: batch latency test (concurrent), sort by latency, auto-pick fastest, download speed test (current connection)
+- Import: paste config, subscription links (WireGuard/VLESS/VMess/Trojan/SS links, base64, Clash YAML), QR-code images, config backup export
+- Subscriptions: multiple subscriptions (one per line, updated independently), traffic/expiry display, one-tap update, auto-update interval (6/12/24 h); plain-http subscriptions need confirmation
+- Clash rules basic subset import (DOMAIN/SUFFIX/KEYWORD/IP-CIDR/GEOIP,CN/GEOSITE,CN/MATCH), unsupported count shown; confirmation before overwriting rules/groups
+- Per-app dual mode: exclude apps from VPN / only selected apps use VPN
+- Node management: group filter, favorites, notes, long-press menu, protocol tags
+- Settings: dark mode, DNS (Cloudflare/Google/AliDNS/DNSPod anti-leak), IPv6, LAN bypass, per-app proxy, Kill Switch, failover auto-switch, start on boot, separate Wi-Fi/mobile modes
+- Stats: today/total traffic, last-7-days chart, connection history, log filtering
+- Quick-settings tile, home-screen widget, notification disconnect button
+- Surge/Clash config import & export, text config editing, confirmation before import overwrite, no field loss on export
+- Encrypted DNS (DoH/DoT) and local hosts mapping (really effective on sing-box nodes)
+- Event log: connection/switch/failure events, filterable and exportable
+- Proxy groups: manual / lowest-latency / failover / load-balance + custom groups, batch test to pick fastest
+- 12 languages: Chinese/English/Russian/Spanish/Portuguese/Japanese/Korean/German/French/Arabic/Indonesian/Vietnamese, follows system + manual switch
+- In-app update check: checks the latest GitHub Release, pops up to download, can mute this version
+- Request list: per-connection domain/outbound/matched rule/traffic, filterable (WireGuard shows a clear notice when unavailable)
+- Settings in four groups, first-run 3-step guide, pauses refresh when screen is off to save battery
+
+## Known limits (honest list)
+- WireGuard cannot enforce domain force-proxy/reject rules at tunnel level (needs local DNS interception); these rules really work on sing-box nodes
+- DoH/DoT/split DNS/hosts mapping really work in the sing-box core; WireGuard only supports plain DNS servers
+- Auto-reconnect uses backoff + reminder; **do not enable** Android "Always-on VPN + block connections without VPN": if the core hangs, the system blocks all traffic and the app cannot recover by itself — you must turn it off manually in system settings
+- Start-on-boot is unreliable: most systems block background starts / VPN permission needs manual confirmation; open the app after boot to confirm
+- Download speed test measures the current connection; per-node download speed needs connecting to each node
+
+## Install (phone steps)
+1. Send `NexaVPN-v4.0.apk` (about 35 MB) to your Android phone, tap to install, allow "unknown sources"
+2. Open "Nexa VPN" → "Import", paste your config/subscription link, or pick a QR-code image
+3. Pick a mode on the home screen (Rule by default) → tap the big round button → allow the system VPN permission
+
+## Privacy & compliance
+No data is collected or uploaded; configuration stays on your phone. Please use legally obtained nodes and follow the laws and regulations of your country/region. The developer is not responsible for misuse.
+
+## Build
+- Source `app/src/main/java/com/jianbin/vpn/` (Kotlin, Android Views)
+- Manual build `./build-manual.sh` (JDK17 + SDK build-tools 35 + kotlinc + tunnel/libbox/zxing in deps)
+- Core: official WireGuard tunnel library + sing-box libbox (single gomobile core; do not add Xray/libv2ray, go.Seq conflict)
+
+## What's new in v4.0 (2026-12-17)
+
+- Renamed to Nexa VPN, new icon (vertical-bar N, pink left / cyan right), same package name for in-place upgrade
+- 12 languages: Chinese/English/Russian/Spanish/Portuguese/Japanese/Korean/German/French/Arabic/Indonesian/Vietnamese, follows system + manual switch
+- In-app update check: checks the latest GitHub Release, pops up to download, can mute this version
+- Request list: per-connection domain/outbound/matched rule/traffic, filterable (WireGuard shows a clear notice when unavailable)
+- 3D power button, dual-row thick-bar activity chart (blue download on top / orange upload below)
+- Settings in four groups, first-run 3-step guide, pauses refresh when screen is off
+- Unit tests 125/125, emulator tested; sing-box/WireGuard real connections need an arm64 device to verify, stated honestly
+
+## Screenshots
+
+![v4.0 real interface (actual screenshots)](screenshots/v40-main-pages.png)
+
+## Version history
+
+The `releases/` folder in this repo holds only the latest installer; older installers are not imported there.
+
+Older installers are kept, not deleted; new versions are added on top. Each version's APK is in its Release assets.
+
+| Version | Date | File | Release |
+| --- | --- | --- | --- |
+| v4.0 | 2026-12-17 | NexaVPN-v4.0.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.0 |
+| v3.9 | 2026-12-16 | QingFengVPN-v3.9.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.9 |
+| v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
+| v3.7 | 2026-12-16 | QingFengVPN-v3.7.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.7 |
+| v3.6 | 2026-12-16 | QingFengVPN-v3.6.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.6 |
+| v3.5 | 2026-12-16 | QingFengVPN-v3.5.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.5 |
+
+---
+
 # Nexa VPN（安卓）v4.0
 
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
@@ -5,9 +102,22 @@
 手机优先的安卓 VPN 客户端（原清风 VPN 改名 Nexa VPN，包名不变可覆盖升级），支持多语言 12 种。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
+## 外国人在中国旅行没有网络怎么办
+
+很多在家常用的服务（Google、Gmail、WhatsApp、Instagram、YouTube、ChatGPT 等）在中国网络下打不开。酒店 WiFi 和中国 SIM 卡走的都是同样的过滤，到了再想办法往往来不及——应用商店、VPN 官网和下载链接可能已经打不开了。**出发前**先准备好：
+
+1. **出发前装好 VPN 客户端并导入订阅。** 在下面下载 Nexa VPN，打开「导入」粘贴订阅链接，在家先测通。到了中国，下载页面本身可能就打不开。
+2. **备好境外 SIM / eSIM 漫游。** 境外运营商的漫游流量通常不经过中国防火墙，常用 App 不开 VPN 也能用。缺点是贵、可能慢，但它是最可靠的后备。出发前查清运营商的中国漫游价格和流量上限。
+3. **认清本地选项的限制。** 酒店 WiFi 和中国 SIM 都被过滤；中国 SIM 还要用护照实名登记。有些酒店号称「国际网络」其实照样过滤，别指望它。
+4. **提前下好离线必需品：** 离线地图（如高德离线包）、离线翻译包，并提前设好支付——支付宝和微信支付都支持很多境外银行卡，出发前绑好卡、做完身份验证，因为在国外收短信验证码经常不靠谱。把酒店中文地址截图存好，给出租车司机看。
+5. **在中国用 Nexa VPN：** 打开 App → 确认订阅已导入（导入页）→ 首页选**规则模式**（国内网站直连、国外网站走代理，地图支付等本地 App 不卡）→ 点圆形电源按钮 → 允许系统 VPN 授权。某个节点慢，就在代理页换节点，或批量测速选最快的。
+6. **还没有订阅？** Nexa VPN 不内置节点。可通过此链接获取订阅，再导入 App 使用：https://app.yue.to/r/fast
+
+实话说清：没有任何工具能保证一定连得上——网络和封锁规则会变，连接可能慢或断。漫游 SIM 留作后备，旅行期间遵守当地法律法规。开发者不对违规使用负责。
+
 ## 订阅来源
 
-Nexa VPN 不内置节点。没有订阅的，可通过此链接注册悦通获取订阅，再导入 Nexa VPN 使用：https://app.yue.to/r/fast
+Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的链接获取订阅，再导入 Nexa VPN 使用。
 
 ## 功能
 - 三种模式：规则（国内直连/国外代理）/ 全局 / 直连，首页一键切换
@@ -19,8 +129,7 @@ Nexa VPN 不内置节点。没有订阅的，可通过此链接注册悦通获�
 - Clash rules 基础子集导入（DOMAIN/SUFFIX/KEYWORD/IP-CIDR/GEOIP,CN/GEOSITE,CN/MATCH），不支持条数明示；覆盖规则/组前弹确认
 - 分应用双模式：不走VPN（排除）/ 只走VPN（包含）
 - 节点管理：分组筛选、收藏、备注、长按菜单、协议标签
-- 设置：深色模式、DNS（Cloudflare/Google/阿里/DNSPod 防泄漏）、IPv6、局域网绕过、分应用代理、
-  Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
+- 设置：深色模式、DNS（Cloudflare/Google/阿里/DNSPod 防泄漏）、IPv6、局域网绕过、分应用代理、Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
 - 统计：今日/累计流量、近7天流量图表、连接历史、日志筛选
 - 快捷开关磁贴、桌面小组件、通知栏断开按钮
 - Surge/Clash 配置导入导出、文本配置编辑，导入覆盖前弹确认，导出不丢字段
@@ -65,11 +174,6 @@ Nexa VPN 不内置节点。没有订阅的，可通过此链接注册悦通获�
 ## 界面预览
 
 ![v4.0 实际界面（真实截图）](screenshots/v40-main-pages.png)
-
-
-
-
-
 
 ## 版本历史
 
