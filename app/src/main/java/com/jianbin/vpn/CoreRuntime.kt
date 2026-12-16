@@ -14,9 +14,9 @@ import java.util.Locale
  */
 /** 版本号单点：UA/设置页/构建脚本/gradle 都以此为准（CI 校验一致） */
 object AppVersion {
-    const val NAME = "3.6"
-    const val CODE = 36
-    const val UA = "QingFengVPN/3.6"
+    const val NAME = "3.7"
+    const val CODE = 37
+    const val UA = "QingFengVPN/3.7"
 }
 
 /** 日志脱敏：公网 IP 与域名不进日志文件（导出日志不泄节点地址） */

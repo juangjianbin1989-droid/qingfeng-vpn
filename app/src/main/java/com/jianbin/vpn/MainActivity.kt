@@ -310,7 +310,7 @@ class MainActivity : Activity() {
     }
 
     // ---- 主题（参考图：浅色柔和渐变大卡片；可切深色）----
-    // 设计令牌 v3.6 文字细化（参考悦通）：字阶 20·15.5·14·12.5·11.5 / 字重550·500·450·400 / 主字深灰不用纯黑 / 圆角24·16
+    // 设计令牌 v3.7 文字细化（参考悦通）：字阶 20·15.5·14·12.5·11.5 / 字重全部400常规不加粗 / 主字深灰不用纯黑 / 圆角24·16
     private val dark get() = when (prefs.getString("themeMode", "system")) {
         "dark" -> true; "light" -> false
         else -> (resources.configuration.uiMode and
@@ -538,13 +538,14 @@ class MainActivity : Activity() {
     // wght轴=字重分级，opsz轴=光学尺寸（大字自动Display紧凑、小字Text清晰，同SF Display/Text切换）
     // 中文无字形自动回退系统字体（同iOS回退苹方）；加载失败回退系统字体不崩
     private val fontCache = mutableMapOf<String, Typeface>()
-    private fun inter(weight: Int, size: Float): Typeface {
+    private fun inter(@Suppress("UNUSED_PARAMETER") weight: Int, size: Float): Typeface {
+        val weight = 400  // v3.7 用户定：字体不加粗，全局常规400
         val opsz = size.coerceIn(14f, 32f).toInt()
         return fontCache.getOrPut("$weight/$opsz") {
             runCatching {
                 Typeface.Builder(assets, "fonts/InterVariable.ttf")
                     .setFontVariationSettings("'wght' $weight, 'opsz' $opsz").build()
-            }.getOrNull() ?: if (weight >= 600) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }.getOrNull() ?: Typeface.DEFAULT
         }
     }
     /** Surge/SF式排版：字重+字距+行高随字号分级，数字等宽 */
@@ -564,17 +565,12 @@ class MainActivity : Activity() {
         size >= 20f -> 17f; size >= 19f -> 16f; size >= 17f -> 15.5f; size >= 16f -> 15f
         size >= 15f -> 14f; size >= 14f -> 13.5f; size >= 13f -> 12.5f; size >= 12f -> 11.5f
         else -> size }
-    private fun tv(s: String, size: Float = 15f, color: Int = ink, bold: Boolean = false): TextView =
+    private fun tv(s: String, size: Float = 15f, color: Int = ink, @Suppress("UNUSED_PARAMETER") bold: Boolean = false): TextView =
         TextView(this).apply {
             val soft = softSize(size)
             text = s; textSize = soft; setTextColor(color)
-            // 字重细化 v3.6：页面标题/大数字550半粗、卡片标题500、小标签450、正文400，不用粗黑
-            surgeFont(when {
-                !bold -> 400
-                soft >= 20f -> 550
-                soft >= 15f -> 500
-                else -> 450
-            }, soft)
+            // v3.7 用户定：字体不加粗，标题/大数字/正文全部常规400（bold参数保留兼容调用处，不再生效）
+            surgeFont(400, soft)
         }
     private fun rounded(fill: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(fill); cornerRadius = dp(radius).toFloat()
@@ -599,12 +595,12 @@ class MainActivity : Activity() {
     private fun whiteCard(radius: Int = 24) = card(radius)
     /** 柔和色块图标（低饱和底+小图形，不再用高饱和渐变） */
     private fun iconTile(emoji: String, idx: Int, size: Int = 56): TextView = TextView(this).apply {
-        text = emoji; textSize = if (size >= 64) 21f else 18f; gravity = Gravity.CENTER; surgeFont(450, textSize)
+        text = emoji; textSize = if (size >= 64) 21f else 18f; gravity = Gravity.CENTER; surgeFont(400, textSize)
         background = rounded(Color.parseColor((if (dark) tileTintsDark else tileTints)[idx % 6]), 16)
         layoutParams = LinearLayout.LayoutParams(dp(size), dp(size)).apply { rightMargin = dp(14) }
     }
     private fun chip(s: String, active: Boolean = false, onClick: (() -> Unit)? = null): TextView = TextView(this).apply {
-        text = s; textSize = 12f; gravity = Gravity.CENTER; surgeFont(450, 12f)
+        text = s; textSize = 12f; gravity = Gravity.CENTER; surgeFont(400, 12f)
         setTextColor(when { active -> blue; onClick != null -> blue; else -> sub })
         val bgd = rounded(if (active) selBg else chipBg, 999)
         background = if (onClick != null) pressable(bgd, 999) else bgd
@@ -613,7 +609,7 @@ class MainActivity : Activity() {
         if (onClick != null) setOnClickListener { onClick() }
     }
     private fun pillButton(s: String, primary: Boolean = true, onClick: () -> Unit): Button = Button(this).apply {
-        text = s; textSize = 14.5f; isAllCaps = false; surgeFont(500, 14.5f)
+        text = s; textSize = 14.5f; isAllCaps = false; surgeFont(400, 14.5f)
         setTextColor(if (primary) Color.WHITE else ink)
         background = pressable(if (primary) rounded(blue, 16) else rounded(cardBg, 16, hairline), 16)
         elevation = 0f; stateListAnimator = null
@@ -1773,7 +1769,7 @@ private fun doConnect(attemptNode: NodeConfig? = null,
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun act(label: String, fn: () -> Unit) = TextView(this).apply {
-            text = label; gravity = Gravity.CENTER; textSize = 12.5f; setTextColor(ink); surgeFont(450, 12.5f)
+            text = label; gravity = Gravity.CENTER; textSize = 12.5f; setTextColor(ink); surgeFont(400, 12.5f)
             background = pressable(rounded(cardBg, 16, hairline), 16)
             setPadding(dp(6), dp(14), dp(6), dp(14))
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8); bottomMargin = dp(12) }
