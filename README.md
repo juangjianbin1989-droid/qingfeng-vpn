@@ -1,5 +1,7 @@
 # 清风 VPN（安卓）v3.8
 
+**[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
+
 中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
@@ -48,3 +50,23 @@
 - DNS：预设/自定义/DoH/DoT/分流DNS/本地 hosts 映射
 - 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，Clash proxy-groups 导入，规则可指向策略组
 - APK 78MB。安装：传到安卓手机点开安装（允许未知来源）→ 导入自己的节点/订阅 → 首页点电源授权 VPN
+
+## 界面预览
+
+![v3.8 界面总览](screenshots/v38-contact-sheet.png)
+![首页已连接](screenshots/v38-01-home-connected.png)
+
+![首页未连接](screenshots/v38-02-home-disconnected.png)
+
+
+
+## 版本历史
+
+旧版安装包都留着不删，以后新版往上加。各版本 APK 在对应 Release 附件中。
+
+| 版本号 | 更新日期 | 文件名 | Release |
+| --- | --- | --- | --- |
+| v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
+| v3.7 | 2026-12-16 | QingFengVPN-v3.7.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.7 |
+| v3.6 | 2026-12-16 | QingFengVPN-v3.6.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.6 |
+| v3.5 | 2026-12-16 | QingFengVPN-v3.5.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.5 |
