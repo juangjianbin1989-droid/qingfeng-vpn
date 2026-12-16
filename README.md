@@ -2,7 +2,7 @@
 
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
 
-中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。
+中文界面、手机优先的 VPN 客户端。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
 ## 订阅来源
@@ -23,7 +23,7 @@
   Kill Switch、故障自动切换、开机自启、WiFi/移动网络分别模式
 - 统计：今日/累计流量、近7天流量图表、连接历史、日志筛选
 - 快捷开关磁贴、桌面小组件、通知栏断开按钮
-- Surge 配置导入导出、文本配置编辑，导入覆盖前弹确认，导出不丢字段
+- Surge/Clash 配置导入导出、文本配置编辑，导入覆盖前弹确认，导出不丢字段
 - 加密 DNS（DoH/DoT）与本地 hosts 映射（sing-box 节点真生效）
 - 事件日志：连接/切换/故障事件记录，可筛选导出
 - 策略组：手动选择/延迟优选/故障转移/负载均衡 + 自定义组，批量测速选最快
