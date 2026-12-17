@@ -2,6 +2,8 @@
 
 **[Download the latest release](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)** — every update ships as an APK in Releases. Older installers are kept, not deleted.
 
+**Telegram channel: https://t.me/nexa_vpn_app — updates & tips**
+
 A phone-first Android VPN client (formerly QingFeng VPN, renamed Nexa VPN; same package name, so it upgrades in place), with 12 interface languages. No built-in nodes, no nodes for sale, no data collection — your configuration stays on your phone. Bring your own subscription or nodes.
 Supported protocols: **WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP** (sing-box core + the official WireGuard library; sing-box ships arm64 only).
 
@@ -98,6 +100,8 @@ Older installers are kept, not deleted; new versions are added on top. Each vers
 # Nexa VPN（安卓）v4.0
 
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
+
+**Telegram频道：https://t.me/nexa_vpn_app — 更新与使用技巧**
 
 手机优先的安卓 VPN 客户端（原清风 VPN 改名 Nexa VPN，包名不变可覆盖升级），支持多语言 12 种。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
 支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
