@@ -1,11 +1,11 @@
-# Nexa VPN (Android) v4.0
+# Nexa VPN (Android) v4.1
 
 **[Download the latest release](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)** — every update ships as an APK in Releases. Older installers are kept, not deleted.
 
 **Telegram channel: https://t.me/nexa_vpn_app — updates & tips**
 
 A phone-first Android VPN client (formerly QingFeng VPN, renamed Nexa VPN; same package name, so it upgrades in place), with 12 interface languages. No built-in nodes, no nodes for sale, no data collection — your configuration stays on your phone. Bring your own subscription or nodes.
-Supported protocols: **WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP** (sing-box core + the official WireGuard library; sing-box ships arm64 only).
+Supported protocols: **WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / ShadowTLS / SOCKS / HTTP** (incl. XHTTP transport with extra options; sing-box core + the official WireGuard library; sing-box ships arm64 only).
 
 ## Traveling in China with no working internet? Read this first
 
@@ -54,7 +54,7 @@ Nexa VPN includes no nodes. If you have no subscription, you can register for on
 - Download speed test measures the current connection; per-node download speed needs connecting to each node
 
 ## Install (phone steps)
-1. Send `NexaVPN-v4.0.apk` (about 35 MB) to your Android phone, tap to install, allow "unknown sources"
+1. Send `NexaVPN-v4.1.apk` (about 35 MB) to your Android phone, tap to install, allow "unknown sources"
 2. Open "Nexa VPN" → "Import", paste your config/subscription link, or pick a QR-code image
 3. Pick a mode on the home screen (Rule by default) → tap the big round button → allow the system VPN permission
 
@@ -66,7 +66,7 @@ No data is collected or uploaded; configuration stays on your phone. Please use 
 - Manual build `./build-manual.sh` (JDK17 + SDK build-tools 35 + kotlinc + tunnel/libbox/zxing in deps)
 - Core: official WireGuard tunnel library + sing-box libbox (single gomobile core; do not add Xray/libv2ray, go.Seq conflict)
 
-## What's new in v4.0 (2026-12-17)
+## What's new in v4.1 (2026-12-18)
 
 - Renamed to Nexa VPN, new icon (vertical-bar N, pink left / cyan right), same package name for in-place upgrade
 - 12 languages: Chinese/English/Russian/Spanish/Portuguese/Japanese/Korean/German/French/Arabic/Indonesian/Vietnamese, follows system + manual switch
@@ -78,7 +78,7 @@ No data is collected or uploaded; configuration stays on your phone. Please use 
 
 ## Screenshots
 
-![v4.0 real interface (actual screenshots)](screenshots/v40-main-pages.png)
+![v4.1 real interface (actual screenshots)](screenshots/v41-main-pages.png)
 
 ## Version history
 
@@ -89,7 +89,6 @@ Older installers are kept, not deleted; new versions are added on top. Each vers
 | Version | Date | File | Release |
 | --- | --- | --- | --- |
 | v4.1 | 2026-12-18 | NexaVPN-v4.1.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.1 |
-| v4.0 | 2026-12-17 | NexaVPN-v4.0.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.0 |
 | v3.9 | 2026-12-16 | QingFengVPN-v3.9.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.9 |
 | v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
 | v3.7 | 2026-12-16 | QingFengVPN-v3.7.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.7 |
@@ -98,14 +97,14 @@ Older installers are kept, not deleted; new versions are added on top. Each vers
 
 ---
 
-# Nexa VPN（安卓）v4.0
+# Nexa VPN（安卓）v4.1
 
 **[下载最新版](https://github.com/qwenyunan/qingfeng-vpn/releases/latest)**：每次更新都在 Release 放最新版 APK 安装包。旧版安装包都留着不删。
 
 **Telegram频道：https://t.me/nexa_vpn_app — 更新与使用技巧**
 
 手机优先的安卓 VPN 客户端（原清风 VPN 改名 Nexa VPN，包名不变可覆盖升级），支持多语言 12 种。不内置节点、不卖节点、不收集数据，配置只存本机。需自备订阅/节点。
-支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / SOCKS / HTTP**（sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
+支持协议：**WireGuard / VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / AnyTLS / ShadowTLS / SOCKS / HTTP**（含 XHTTP 传输及 extra 高级参数；sing-box 单核心 + WireGuard 官方库；sing-box 只带 arm64）。
 
 ## 外国人在中国旅行没有网络怎么办
 
@@ -154,7 +153,7 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 - 下载测速测当前连接，逐节点下载速度需逐个连接测
 
 ## 安装（手机步骤）
-1. 把 `NexaVPN-v4.0.apk`（约35MB）发到安卓手机，点开安装，允许「未知来源」
+1. 把 `NexaVPN-v4.1.apk`（约35MB）发到安卓手机，点开安装，允许「未知来源」
 2. 打开「Nexa VPN」→「导入」粘贴配置/订阅链接，或选二维码图片
 3. 首页选模式（默认规则）→ 点大圆按钮 → 系统 VPN 授权点「确定」
 
@@ -166,7 +165,7 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 - 手动构建 `./build-manual.sh`（JDK17 + SDK build-tools 35 + kotlinc + deps 里的 tunnel/libbox/zxing）
 - 核心：WireGuard 官方 tunnel 库 + sing-box libbox（单 gomobile 核心，禁止再引入 Xray/libv2ray，go.Seq 冲突）
 
-## v4.0 更新内容（2026-12-17）
+## v4.1 更新内容（2026-12-18）
 
 - 改名 Nexa VPN，新图标（竖条 N 左粉右青），包名不变可覆盖升级
 - 多语言 12 种：中/英/俄/西/葡/日/韩/德/法/阿拉伯/印尼/越南，跟随系统+手动切换
@@ -178,7 +177,7 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 
 ## 界面预览
 
-![v4.0 实际界面（真实截图）](screenshots/v40-main-pages.png)
+![v4.1 实际界面（真实截图）](screenshots/v41-main-pages.png)
 
 ## 版本历史
 
@@ -188,7 +187,7 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 
 | 版本号 | 更新日期 | 文件名 | Release |
 | --- | --- | --- | --- |
-| v4.0 | 2026-12-17 | NexaVPN-v4.0.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.0 |
+| v4.1 | 2026-12-18 | NexaVPN-v4.1.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.1 |
 | v3.9 | 2026-12-16 | QingFengVPN-v3.9.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.9 |
 | v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
 | v3.7 | 2026-12-16 | QingFengVPN-v3.7.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.7 |
