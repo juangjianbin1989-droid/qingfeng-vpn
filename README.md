@@ -46,6 +46,18 @@ Nexa VPN includes no nodes. If you have no subscription, you can register for on
 - Request list: per-connection domain/outbound/matched rule/traffic, filterable (WireGuard shows a clear notice when unavailable)
 - Settings in four groups, first-run 3-step guide, pauses refresh when screen is off to save battery
 
+- ShadowTLS protocol (shadowtls:// links, Clash shadow-tls / Shadowsocks plugin conversion)
+- WireGuard domain rules (arm64: WireGuard runs as a sing-box endpoint, so domain force-proxy/reject/ad-block rules and the request list really apply to WireGuard)
+- LAN proxy sharing (mixed HTTP/SOCKS on port 18081 with username/password, QR code for other devices)
+- One-tap ad blocking (built-in ad domain rules, routing + DNS)
+- Node QR-code sharing and copy share link (with credential warning)
+- DNS leak self-check (exit IP / system DNS / encrypted DNS / IPv6 / clock, plain-language report)
+- One-tap pick fastest (batch latency + anti-flap: only switches when clearly faster; most-stable mode)
+- Deep-link import (nexa:// / clash://install-config), clipboard one-tap import, QR-image import
+- Subscription auto-update on a schedule, expiry/low-traffic reminders, plain-language subscription errors
+- XHTTP transport with extra options (headers/xmux etc.; separate downloadSettings is reported as unsupported)
+- Multi-architecture packages (arm64 main package + universal fallback)
+
 ## Known limits (honest list)
 - WireGuard cannot enforce domain force-proxy/reject rules at tunnel level (needs local DNS interception); these rules really work on sing-box nodes
 - DoH/DoT/split DNS/hosts mapping really work in the sing-box core; WireGuard only supports plain DNS servers
@@ -68,13 +80,16 @@ No data is collected or uploaded; configuration stays on your phone. Please use 
 
 ## What's new in v4.1 (2026-12-18)
 
-- Renamed to Nexa VPN, new icon (vertical-bar N, pink left / cyan right), same package name for in-place upgrade
-- 12 languages: Chinese/English/Russian/Spanish/Portuguese/Japanese/Korean/German/French/Arabic/Indonesian/Vietnamese, follows system + manual switch
-- In-app update check: checks the latest GitHub Release, pops up to download, can mute this version
-- Request list: per-connection domain/outbound/matched rule/traffic, filterable (WireGuard shows a clear notice when unavailable)
-- 3D power button, dual-row thick-bar activity chart (blue download on top / orange upload below)
-- Settings in four groups, first-run 3-step guide, pauses refresh when screen is off
-- Unit tests 125/125, emulator tested; sing-box/WireGuard real connections need an arm64 device to verify, stated honestly
+- ShadowTLS protocol added (links + Clash conversion)
+- WireGuard domain rules: on arm64, WireGuard traffic goes through sing-box first, so domain force-proxy/reject/ad-block rules and the request list really apply
+- LAN proxy sharing with username/password and QR code
+- One-tap ad blocking, node QR-code sharing, DNS leak self-check
+- One-tap pick fastest (anti-flap / most-stable), per-app proxy one-tap reconnect, quick tile shows current node
+- Subscription expiry/low-traffic reminders, scheduled auto-update, plain-language errors
+- Deep-link import (nexa:// / clash://), clipboard one-tap import
+- XHTTP extra options (headers/xmux etc.); separate downloadSettings reported as unsupported
+- Multi-architecture packages (arm64 + universal)
+- Unit tests 141/141, emulator tested; real connections need an arm64 device to verify, stated honestly
 
 ## Screenshots
 
@@ -145,6 +160,18 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 - 请求列表：单条连接的域名/出口/命中规则/流量，可筛选（WireGuard 拿不到会明示）
 - 设置分四组、首次三步引导、息屏停刷新省电
 
+- ShadowTLS 协议（shadowtls:// 链接、Clash shadow-tls / Shadowsocks plugin 转换）
+- WireGuard 域名规则（arm64：WG 降为 sing-box 出口，域名强制代理/拒绝/去广告规则与请求列表对 WG 真生效）
+- 局域网共享代理（18081 端口 mixed HTTP/SOCKS，带账号密码，可扫码给其他设备用）
+- 一键去广告（内置广告域名规则，路由+DNS 双拦截）
+- 节点二维码分享、复制分享链接（分享前警告含凭据）
+- DNS 泄漏自检（出口IP/系统DNS/加密DNS/IPv6/系统时间，人话报告）
+- 一键选最快（批量测延迟+防抖，只在明显更快时切换；最稳定模式）
+- 深链接导入（nexa:// / clash://install-config）、剪贴板一键导入、二维码图片导入
+- 订阅定时自动更新、到期/流量不足提醒、订阅错误人话提示
+- XHTTP 传输及 extra 高级参数（headers/xmux 等；独立 downloadSettings 明确报错不支持）
+- 多架构分包（arm64 主包 + universal 通用包）
+
 ## 已知边界（说实话）
 - WireGuard 域名强制代理/拒绝规则隧道层做不到（需本地DNS拦截）；sing-box 节点这些规则真生效
 - DoH/DoT/分流DNS/hosts 映射在 sing-box 核心真生效；WireGuard 只支持普通 DNS 服务器
@@ -167,13 +194,16 @@ Nexa VPN 不内置节点。没有订阅的，可通过上面旅行指南里的�
 
 ## v4.1 更新内容（2026-12-18）
 
-- 改名 Nexa VPN，新图标（竖条 N 左粉右青），包名不变可覆盖升级
-- 多语言 12 种：中/英/俄/西/葡/日/韩/德/法/阿拉伯/印尼/越南，跟随系统+手动切换
-- 弹窗检查更新：查 GitHub 最新 Release，有新版弹窗下载，可不再提醒本版
-- 请求列表：单条连接的域名/出口/命中规则/流量，可筛选（WireGuard 拿不到会明示）
-- 立体开关按键、活动图粗圆柱上下双排（上蓝下载/下橙上传）
-- 设置分四组、首次三步引导、息屏停刷新省电
-- 单测 125/125，模拟器实测；sing-box/WireGuard 真连需 arm64 真机验证，如实标注
+- 新增 ShadowTLS 协议（链接+Clash 转换）
+- WireGuard 域名规则：arm64 上 WG 流量先过 sing-box，域名强制代理/拒绝/去广告与请求列表真生效
+- 局域网共享代理（账号密码+二维码）
+- 一键去广告、节点二维码分享、DNS 泄漏自检
+- 一键选最快（防抖/最稳定）、每应用代理一键重连、快捷磁贴显示当前节点
+- 订阅到期/流量不足提醒、定时自动更新、错误人话提示
+- 深链接导入（nexa:// / clash://）、剪贴板一键导入
+- XHTTP extra 高级参数（headers/xmux 等）；独立 downloadSettings 明确报错不支持
+- 多架构分包（arm64 + universal）
+- 单测 141/141，模拟器实测；真连需 arm64 真机验证，如实标注
 
 ## 界面预览
 
