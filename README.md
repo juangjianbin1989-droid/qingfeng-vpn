@@ -88,6 +88,7 @@ Older installers are kept, not deleted; new versions are added on top. Each vers
 
 | Version | Date | File | Release |
 | --- | --- | --- | --- |
+| v4.1 | 2026-12-18 | NexaVPN-v4.1.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.1 |
 | v4.0 | 2026-12-17 | NexaVPN-v4.0.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v4.0 |
 | v3.9 | 2026-12-16 | QingFengVPN-v3.9.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.9 |
 | v3.8 | 2026-12-16 | QingFengVPN-v3.8.apk | https://github.com/qwenyunan/qingfeng-vpn/releases/tag/v3.8 |
