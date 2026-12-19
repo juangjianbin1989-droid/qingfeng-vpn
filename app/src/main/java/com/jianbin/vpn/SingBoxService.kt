@@ -502,9 +502,17 @@ class SingBoxService : VpnService() {
         override fun writeDebugMessage(m: String?) { if (!m.isNullOrBlank()) CoreLog.add("sing-box: $m") }
     }
 
+    /** 老机兼容：32位用户空间（荣耀5X等）或 API<29，启动慢、内存紧 */
+    private fun isLegacyDevice(): Boolean =
+        Build.SUPPORTED_ABIS.none { it == "arm64-v8a" } ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+
     override fun onCreate() {
         super.onCreate()
         CoreLog.init(this)
+        CoreLog.add("核心进程启动：${Build.MANUFACTURER} ${Build.MODEL} " +
+            "Android ${Build.VERSION.RELEASE}(API${Build.VERSION.SDK_INT}) " +
+            "ABI=${Build.SUPPORTED_ABIS.joinToString(",")} 老机兼容=${isLegacyDevice()}")
     }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
@@ -586,7 +594,7 @@ class SingBoxService : VpnService() {
         "$instanceId:gen$gen" + if (clientSession.isEmpty()) "" else ":$clientSession"
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount",
-        "LongParameterList")
+        "LongParameterList", "MaxLineLength")
     private fun startCoreLocked(config: String, myGen: Int, excludedSnapshot: List<String>,
                                 includedSnapshot: List<String>,
                                 clientSession: String, startId: Int) {
@@ -599,11 +607,12 @@ class SingBoxService : VpnService() {
             Thread.sleep(8000)
             if (watchdogGen == myGen && completedGen < myGen) {
                 CoreLog.add("启动已超8秒，当前停在步骤：${CoreState.read(this)?.step ?: "未知"}")
-                Thread.sleep(37000)
+                // 老机首次加载 76MB 核心+解析配置远慢于新机，45秒会误杀（荣耀5X）
+                Thread.sleep(if (isLegacyDevice()) LEGACY_WATCHDOG_REST_MS else WATCHDOG_REST_MS)
                 // completedGen<myGen 即启动仍卡在 executor 上，新请求排队
                 // 永远跑不到，杀进程是唯一恢复；启动正常完成会清 watchdogGen
                 if (watchdogGen == myGen && completedGen < myGen) {
-                    CoreLog.add("核心启动45秒未返回，判定native卡死，终止核心进程自恢复")
+                    CoreLog.add("核心启动${if (isLegacyDevice()) LEGACY_START_TIMEOUT_SEC else START_TIMEOUT_SEC}秒未返回，判定native卡死，终止核心进程自恢复")
                     CoreState.write(this, false, "核心启动卡死，已终止核心进程，请重试",
                         session = sessionId(myGen, clientSession))
                     CoreLog.flush(FLUSH_MS)
@@ -631,6 +640,11 @@ class SingBoxService : VpnService() {
             opt.tempPath = cacheDir.absolutePath
             opt.fixAndroidStack = true
             opt.logMaxLines = 1000
+            // lx 核心自带 OOM killer：低内存老机（荣耀5X 2GB）启动期内存峰值
+            // 会触发核心自杀，表现为一直连接中/核心进程消失；明确关掉，
+            // 内存交给系统 LMK，老机兼容模式同理
+            runCatching { opt.oomKillerDisabled = true }
+                .onFailure { CoreLog.add("关核心OOM killer失败：${it.message}") }
             step("Libbox.setup")
             if (!setupDone) { Libbox.setup(opt); setupDone = true }
             else runCatching { Libbox.reloadSetupOptions(opt) }
@@ -835,6 +849,10 @@ class SingBoxService : VpnService() {
         private const val STUCK_STOP_MS = 12_000L
         private const val STOP_WATCHDOG_MS = 12_000L
         private const val FLUSH_MS = 300L
+        private const val WATCHDOG_REST_MS = 37_000L
+        private const val LEGACY_WATCHDOG_REST_MS = 82_000L
+        private const val START_TIMEOUT_SEC = 45
+        private const val LEGACY_START_TIMEOUT_SEC = 90
         @Volatile private var setupDone = false
     }
 }

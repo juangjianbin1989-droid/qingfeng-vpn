@@ -27,13 +27,24 @@ $BT/d8 --lib $SDK/platforms/android-34/android.jar --output build/dex build/clas
 # package
 cd build/apk && unzip -qo base.apk && rm base.apk
 cp ../dex/classes*.dex .
-mkdir -p lib/arm64-v8a lib/armeabi-v7a lib/x86_64 lib/x86
-cp ../tunnel/jni/arm64-v8a/*.so lib/arm64-v8a/ 2>/dev/null || true
-cp ../tunnel/jni/armeabi-v7a/*.so lib/armeabi-v7a/ 2>/dev/null || true
-cp ../tunnel/jni/x86_64/*.so lib/x86_64/ 2>/dev/null || true
-cp ../tunnel/jni/x86/*.so lib/x86/ 2>/dev/null || true
-# sing-box libbox.so 只带 arm64（控制体积，现代安卓机均为arm64）
-cp ../libbox/jni/arm64-v8a/*.so lib/arm64-v8a/ 2>/dev/null || true
+# 分包：ABI_FILTER=arm64 主包；=armeabi-v7a 老机32位包（荣耀5X等，libbox必须带v7a否则核心加载不了无限连接中）；默认 universal
+ABI_FILTER=${ABI_FILTER:-universal}
+if [ "$ABI_FILTER" = "armeabi-v7a" ]; then
+  mkdir -p lib/armeabi-v7a
+  cp ../tunnel/jni/armeabi-v7a/*.so lib/armeabi-v7a/
+  cp ../libbox/jni/armeabi-v7a/*.so lib/armeabi-v7a/
+else
+  mkdir -p lib/arm64-v8a
+  cp ../tunnel/jni/arm64-v8a/*.so lib/arm64-v8a/ 2>/dev/null || true
+  cp ../libbox/jni/arm64-v8a/*.so lib/arm64-v8a/ 2>/dev/null || true
+  if [ "$ABI_FILTER" != "arm64" ]; then
+    mkdir -p lib/armeabi-v7a lib/x86_64 lib/x86
+    cp ../tunnel/jni/armeabi-v7a/*.so lib/armeabi-v7a/ 2>/dev/null || true
+    cp ../libbox/jni/armeabi-v7a/*.so lib/armeabi-v7a/ 2>/dev/null || true
+    cp ../tunnel/jni/x86_64/*.so lib/x86_64/ 2>/dev/null || true
+    cp ../tunnel/jni/x86/*.so lib/x86/ 2>/dev/null || true
+  fi
+fi
 mkdir -p assets
 cp -r ../../app/src/main/assets/* assets/ 2>/dev/null || true
 # resources.arsc 必须不压缩存储：targetSdk>=30 在 Android 11+ 上压缩的 resources.arsc 会安装失败
@@ -55,10 +66,12 @@ z = zipfile.ZipFile('QingFengVPN-debug.apk')
 names = z.namelist()
 assert not any('libgojni' in n for n in names), 'libgojni (Xray) must not be packaged: gomobile go.Seq conflict'
 assert any(n.endswith('libbox.so') for n in names), 'libbox.so missing'
-for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'):
+import os
+abis = {'arm64':('arm64-v8a',),'armeabi-v7a':('armeabi-v7a',)}.get(os.environ.get('ABI_FILTER'), ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86'))
+for abi in abis:
     for so in ('libwg-go.so', 'libwg.so', 'libwg-quick.so'):
         assert f'lib/{abi}/{so}' in names, f'tunnel {abi}/{so} missing'
-print('tunnel so (4 ABI x 3) OK')
+print(f'tunnel so ({len(abis)} ABI x 3) OK')
 assert 'assets/rulesets/geosite-cn.srs' in names and 'assets/rulesets/geoip-cn.srs' in names, 'local rule sets missing'
 print('single-core (sing-box) packaging OK')
 PYEOF

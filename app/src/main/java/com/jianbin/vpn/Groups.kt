@@ -3,7 +3,8 @@ package com.jianbin.vpn
 /** 策略组（Surge/Clash式）：手动选择 / 延迟优选(url-test) / 故障转移(fallback) / 负载均衡 */
 enum class GroupType(val label: String, val desc: String) {
     SELECT("手动选择", "自己点哪个用哪个"),
-    URL_TEST("延迟优选", "自动测速选最快"),
+    SMART("智能选择", "自动挑可用最优，坏了自动换"),
+    URL_TEST("延迟选择", "按延迟最低自动选"),
     FALLBACK("故障转移", "按顺序用，坏了自动换下一个"),
     LOAD_BALANCE("负载均衡", "每次连接轮换节点分摊")
 }
@@ -37,6 +38,7 @@ data class PolicyGroup(
         if (pool.isEmpty()) return null
         return when (type) {
             GroupType.SELECT -> pool.firstOrNull { it.id == selectedId } ?: pool.first()
+            GroupType.SMART -> SpeedMath.fastest(pool) ?: pool.first()
             GroupType.URL_TEST -> SpeedMath.fastest(pool) ?: pool.firstOrNull { it.id == selectedId } ?: pool.first()
             // FALLBACK：有新鲜延迟数据时用最快的可达节点，无数据按顺序第一个
             GroupType.FALLBACK -> SpeedMath.fastest(pool) ?: pool.first()
@@ -47,8 +49,10 @@ data class PolicyGroup(
 
 object PolicyGroups {
     val builtins = listOf(
+        PolicyGroup("单独选节点", GroupType.SELECT, builtin = true),
+        PolicyGroup("智能选择", GroupType.SMART, builtin = true),
+        PolicyGroup("延迟选择", GroupType.URL_TEST, builtin = true),
         PolicyGroup("手动选择", GroupType.SELECT, builtin = true),
-        PolicyGroup("延迟优选", GroupType.URL_TEST, builtin = true),
         PolicyGroup("故障转移", GroupType.FALLBACK, builtin = true),
         PolicyGroup("负载均衡", GroupType.LOAD_BALANCE, builtin = true)
     )
@@ -72,7 +76,7 @@ object PolicyGroups {
         runCatching {
             val name = unesc(p[0]).trim()
             // 备份/存储恢复校验：脏组名/成员/testUrl 不能直接生效
-            if (name.isBlank() || name.length > 64 || name.any { it.code < 0x20 })
+            if (name.isBlank() || name.length > 128 || name.any { it.code < 0x20 })
                 return@runCatching null
             val members = if (p.size > 2 && p[2].isNotBlank())
                 p[2].split(",").map { unesc(it).trim() }

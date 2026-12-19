@@ -129,7 +129,7 @@ class V29FixTest {
 
     @Test fun dirtyNodesIntercepted15() {
         val cases = listOf(
-            ProxyNode("socks5", "N", "a.com", 1080),
+            ProxyNode("ssr", "N", "a.com", 1080), // v3.9: socks已支持(Q-01)，改用ssr占位
             ProxyNode("vless", "N", "127.0.0.1", 443, uuid = uuid),
             ProxyNode("vless", "N", "a.com", 443, uuid = "00000000-0000-0000-0000-000000000000"),
             ProxyNode("tuic", "N", "a.com", 443, uuid = uuid, password = ""),

@@ -1,9 +1,9 @@
 package com.jianbin.vpn
 
 enum class ProxyMode(val label: String, val desc: String) {
-    RULE("规则模式", "国内直连，国外走代理"),
-    GLOBAL("全局模式", "全部流量走代理"),
-    DIRECT("直连模式", "不走代理，直接上网")
+    RULE("智能分流", "国内直连，其他代理"),
+    GLOBAL("全局代理", "全部流量走代理"),
+    DIRECT("全部直连", "不走代理，直接上网")
 }
 
 enum class RuleAction(val label: String) { DIRECT("直连"), PROXY("代理"), REJECT("拒绝") }
@@ -30,7 +30,7 @@ data class ProxyRule(val type: RuleType, val value: String, val action: RuleActi
                 val group = if (p.size == 4) unesc(p[3]).trim() else ""
                 // 备份/存储恢复必须 validate：脏规则不能绕过添加对话框的校验直接生效
                 if (validate(type, value) != null) return null
-                if (group.any { it.code < 0x20 } || group.length > 64) return null
+                if (group.any { it.code < 0x20 } || group.length > 128) return null
                 ProxyRule(type, value, action, group)
             }.getOrNull()
         }

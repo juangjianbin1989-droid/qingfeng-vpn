@@ -185,7 +185,7 @@ class V34Test {
         assertFalse(redacted.contains("8.8.8.8"))
         assertFalse(redacted.contains("example.com"))
         assertTrue(redacted.contains("192.168.1.1"))
-        assertEquals("QingFengVPN/" + AppVersion.NAME, AppVersion.UA)
+        assertEquals("NexaVPN/" + AppVersion.NAME, AppVersion.UA)
     }
 
     @Test fun pinColonAndDohLiteral() {

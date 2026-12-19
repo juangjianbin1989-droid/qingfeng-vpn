@@ -35,9 +35,13 @@ class QsTileService : TileService() {
         super.onStartListening()
         val on = externalConnected(this)
         qsTile?.apply {
-            label = "清风VPN"
+            label = "Nexa VPN"
             state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            if (Build.VERSION.SDK_INT >= 29) subtitle = if (on) "已连接" else "未连接"
+            if (Build.VERSION.SDK_INT >= 29) {
+                val node = getSharedPreferences("vpn", MODE_PRIVATE)
+                    .getString("connectedNode", "") ?: ""
+                subtitle = if (on && node.isNotEmpty()) node else if (on) "已连接" else "未连接"
+            }
             updateTile()
         }
     }
@@ -83,6 +87,82 @@ class QingFengWidget : AppWidgetProvider() {
             val pi = PendingIntent.getActivity(context, 400 + id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(rootId, pi)
             manager.updateAppWidget(id, views)
+        }
+    }
+}
+
+/** 订阅定时自动更新（v4.1）：AlarmManager 周期拉取，连接中跳过不冲节点 */
+@Suppress("MagicNumber", "CyclomaticComplexMethod", "ReturnCount")
+class SubUpdateReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prefs = context.getSharedPreferences("vpn", Context.MODE_PRIVATE)
+        val hours = prefs.getInt("subAutoHours", 0)
+        if (hours <= 0) return
+        schedule(context, hours)
+        if (prefs.getBoolean("connectedFlag", false)) return
+        val urls = (prefs.getString("subUrls", "") ?: "").lines()
+            .map { it.trim() }.filter { it.startsWith("https://") }
+        if (urls.isEmpty()) return
+        val pending = goAsync()
+        Thread {
+            try {
+                urls.forEach { url -> runCatching { updateOne(context, url) } }
+                prefs.edit().putLong("subUpdatedAt", System.currentTimeMillis()).apply()
+            } finally { pending.finish() }
+        }.start()
+    }
+    private fun updateOne(context: Context, url: String) {
+        val prefs = context.getSharedPreferences("vpn", Context.MODE_PRIVATE)
+        val sourceId = "subscription:" + Integer.toHexString(url.hashCode())
+        val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        try {
+            conn.connectTimeout = 10000; conn.readTimeout = 20000
+            conn.setRequestProperty("User-Agent", AppVersion.UA)
+            if (conn.responseCode !in 200..299) return
+            conn.getHeaderField("subscription-userinfo")?.let {
+                prefs.edit().putString("subUserinfo_$sourceId", it).apply() }
+            val body = conn.inputStream.bufferedReader().readText()
+            if (body.length > 5 * 1024 * 1024) return
+            val (list, _) = ConfigParser.parseAll(body)
+            if (list.isEmpty()) return
+            val raw = prefs.getString("nodes", "[]") ?: "[]"
+            val arr = runCatching { org.json.JSONArray(raw) }
+                .getOrDefault(org.json.JSONArray())
+            val kept = org.json.JSONArray()
+            val oldByName = mutableMapOf<String, org.json.JSONObject>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optString("source") == sourceId) oldByName[o.optString("name")] = o
+                else kept.put(o)
+            }
+            list.forEach { n ->
+                val old = oldByName[n.name]
+                kept.put(org.json.JSONObject()
+                    .put("id", old?.optString("id")?.ifEmpty { n.id } ?: n.id)
+                    .put("name", n.name).put("endpoint", n.endpoint)
+                    .put("config", n.configText)
+                    .put("group", old?.optString("group")?.ifEmpty { "订阅" } ?: "订阅")
+                    .put("fav", old?.optBoolean("fav") ?: false)
+                    .put("remark", old?.optString("remark") ?: "")
+                    .put("latency", old?.optLong("latency", -1) ?: -1)
+                    .put("latencyAt", old?.optLong("latencyAt", 0) ?: 0)
+                    .put("speed", old?.optDouble("speed", 0.0) ?: 0.0)
+                    .put("protocol", n.protocol).put("source", sourceId))
+            }
+            prefs.edit().putString("nodes", kept.toString()).apply()
+            CoreLog.init(context); CoreLog.add("订阅定时更新完成：${list.size} 个节点")
+        } finally { conn.disconnect() }
+    }
+    companion object {
+        fun schedule(context: Context, hours: Int) {
+            val am = context.getSystemService(android.app.AlarmManager::class.java) ?: return
+            val pi = PendingIntent.getBroadcast(context, 777,
+                Intent(context, SubUpdateReceiver::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (hours <= 0) { am.cancel(pi); return }
+            am.setInexactRepeating(android.app.AlarmManager.RTC_WAKEUP,
+                System.currentTimeMillis() + hours * 3600_000L,
+                hours * 3600_000L, pi)
         }
     }
 }

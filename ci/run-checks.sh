@@ -45,16 +45,16 @@ echo "主源码编译 OK"
 
 echo "== 单元测试 =="
 # 纯逻辑子集 + CoreRuntime（心跳判断）；MainActivity/SingBoxService/Extras 依赖安卓运行时不进单测
-"$KOTLINC" -cp "$ANDROID_JAR:$DEPS/json.jar:$DEPS/junit.jar:$DEPS/hamcrest.jar:$DEPS/kotlin-stdlib.jar" \
+"$KOTLINC" -cp "$ANDROID_JAR:$DEPS/json.jar:$DEPS/junit.jar:$DEPS/hamcrest.jar:$DEPS/kotlin-stdlib.jar:$DEPS/zxing.jar" \
   -d build/ci/test-classes \
   "$SRC/ConfigParser.kt" "$SRC/CoreRuntime.kt" "$SRC/Groups.kt" \
-  "$SRC/Protocols.kt" "$SRC/Rules.kt" "$SRC/Speed.kt" \
+  "$SRC/Protocols.kt" "$SRC/Rules.kt" "$SRC/Speed.kt" "$SRC/Traffic.kt" "$SRC/SurgeConfig.kt" "$SRC/V40.kt" "$SRC/V41.kt" "$SRC/V45.kt" "$SRC/I18n.kt" \
   app/src/test/java/com/jianbin/vpn/*.kt
 TEST_CLASSES=$(cd app/src/test/java && grep -rl "class .*Test" com/jianbin/vpn/*.kt \
   | sed 's|/|.|g;s|\.kt$||' | sort)
 echo "测试类: $TEST_CLASSES"
 # json.jar 必须在 android.jar 前，否则 org.json 桩类遮蔽真实现
-java -cp "build/ci/test-classes:$DEPS/json.jar:$ANDROID_JAR:$DEPS/junit.jar:$DEPS/hamcrest.jar:$DEPS/kotlin-stdlib.jar" \
+java -cp "build/ci/test-classes:$DEPS/json.jar:$ANDROID_JAR:$DEPS/junit.jar:$DEPS/hamcrest.jar:$DEPS/kotlin-stdlib.jar:$DEPS/zxing.jar" \
   org.junit.runner.JUnitCore $TEST_CLASSES
 
 echo "== detekt 静态检查（baseline 存量豁免，新问题拦截） =="
@@ -76,8 +76,8 @@ fi
 echo "扫描干净"
 echo "== 版本号单点校验 =="
 VNAME=$(grep -o 'const val NAME = "[^"]*"' app/src/main/java/com/jianbin/vpn/CoreRuntime.kt | cut -d'"' -f2)
-grep -q "QingFengVPN/$VNAME" app/src/main/java/com/jianbin/vpn/CoreRuntime.kt || { echo "UA与版本号不一致"; exit 1; }
-if grep -rn "QingFengVPN/[0-9]" app/src/main/java --include='*.kt' | grep -v CoreRuntime; then
+grep -q "NexaVPN/$VNAME" app/src/main/java/com/jianbin/vpn/CoreRuntime.kt || { echo "UA与版本号不一致"; exit 1; }
+if grep -rn "NexaVPN/[0-9]" app/src/main/java --include='*.kt' | grep -v CoreRuntime; then
   echo "UA硬编码版本号（应走 AppVersion.UA）"; exit 1
 fi
 grep -q "v$VNAME" README.md || { echo "README版本号不一致"; exit 1; }

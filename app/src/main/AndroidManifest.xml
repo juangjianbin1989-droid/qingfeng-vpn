@@ -8,10 +8,35 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
-    <application android:label="清风VPN" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/Theme.QingFeng" android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
-            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+    <application android:label="Nexa VPN" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:theme="@style/Theme.QingFeng" android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="true" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|uiMode|fontScale|density|smallestScreenSize|screenLayout">
+            <intent-filter android:label="Nexa VPN import">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nexa" />
+                <data android:scheme="clash" />
+                <data android:scheme="clashmeta" />
+            </intent-filter>
         </activity>
+        <activity-alias android:name=".MainActivityDefault" android:targetActivity=".MainActivity" android:enabled="true" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MainActivityPink" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher_pink" android:roundIcon="@mipmap/ic_launcher_pink">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MainActivityBlue" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher_blue" android:roundIcon="@mipmap/ic_launcher_blue">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MainActivityGreen" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher_green" android:roundIcon="@mipmap/ic_launcher_green">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MainActivityOrange" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher_orange" android:roundIcon="@mipmap/ic_launcher_orange">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".MainActivityPurple" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:label="Nexa VPN" android:icon="@mipmap/ic_launcher_purple" android:roundIcon="@mipmap/ic_launcher_purple">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
         <service android:name="com.wireguard.android.backend.GoBackend$VpnService" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn" />
             <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
@@ -24,10 +49,11 @@
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
             <service android:name=".QsTileService" android:exported="true"
-            android:label="清风VPN" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            android:label="Nexa VPN" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
         </service>
-        <receiver android:name=".QingFengWidget" android:exported="true" android:label="清风VPN">
+        <receiver android:name=".SubUpdateReceiver" android:exported="false" />
+        <receiver android:name=".QingFengWidget" android:exported="true" android:label="Nexa VPN">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
         </receiver>
